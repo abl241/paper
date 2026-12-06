@@ -45,6 +45,8 @@ export interface PublicUser {
   username: string;
   email: string;
   emailVerified: boolean;
+  /** Throwaway "Try demo" account; deleted after a day. */
+  isDemo: boolean;
   createdAt: string;
 }
 

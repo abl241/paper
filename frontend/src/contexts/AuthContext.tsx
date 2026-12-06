@@ -7,7 +7,12 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { getCurrentUser, login as loginRequest, register as registerRequest } from "../api/auth";
+import {
+  getCurrentUser,
+  login as loginRequest,
+  register as registerRequest,
+  startDemo as startDemoRequest,
+} from "../api/auth";
 import type { LoginInput, PublicUser, RegisterInput } from "../types/auth";
 import { clearStoredToken, getStoredToken, setStoredToken } from "../utils/token";
 
@@ -17,6 +22,7 @@ interface AuthContextValue {
   isAuthenticated: boolean;
   login: (input: LoginInput) => Promise<void>;
   register: (input: RegisterInput) => Promise<void>;
+  startDemo: () => Promise<void>;
   logout: () => void;
 }
 
@@ -67,6 +73,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(result.user);
   }, []);
 
+  const startDemo = useCallback(async () => {
+    const result = await startDemoRequest();
+    setStoredToken(result.token);
+    setUser(result.user);
+  }, []);
+
   const logout = useCallback(() => {
     clearStoredToken();
     setUser(null);
@@ -79,9 +91,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isAuthenticated: user !== null,
       login,
       register,
+      startDemo,
       logout,
     }),
-    [user, isLoading, login, register, logout],
+    [user, isLoading, login, register, startDemo, logout],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

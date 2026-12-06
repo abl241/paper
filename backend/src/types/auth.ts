@@ -6,6 +6,7 @@ export interface User {
   email: string;
   passwordHash: string;
   emailVerified: boolean;
+  isDemo: boolean;
   createdAt: Date;
   updatedAt: Date;
 }

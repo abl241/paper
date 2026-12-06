@@ -55,6 +55,29 @@ function parseCorsOrigins(value: string | undefined): string | string[] {
   return origins.length === 1 ? origins[0]! : origins;
 }
 
+function parsePositiveInt(name: string, fallback: number): number {
+  const raw = process.env[name];
+  const parsed = Number(raw ?? fallback);
+  if (!Number.isInteger(parsed) || parsed <= 0) {
+    throw new Error(`Invalid ${name}: ${raw}`);
+  }
+  return parsed;
+}
+
+/** Express "trust proxy": hops of reverse proxy in front of the app (Railway has one). */
+function parseTrustProxy(value: string | undefined, isProd: boolean): number | boolean {
+  if (value === undefined || value.trim() === "") return isProd ? 1 : false;
+  if (value === "true") return true;
+  if (value === "false") return false;
+  const hops = Number(value);
+  if (!Number.isInteger(hops) || hops < 0) {
+    throw new Error(`Invalid TRUST_PROXY: ${value}`);
+  }
+  return hops;
+}
+
+const isProd = process.env.NODE_ENV === "production";
+
 export const config = {
   port: parsePort(process.env.PORT, 3001),
   nodeEnv: process.env.NODE_ENV ?? "development",
@@ -68,7 +91,21 @@ export const config = {
   jwtExpiresIn: process.env.JWT_EXPIRES_IN ?? "7d",
   startingCashBalance: parseStartingCashBalance(process.env.STARTING_CASH_BALANCE),
   isDev: (process.env.NODE_ENV ?? "development") !== "production",
-  isProd: process.env.NODE_ENV === "production",
+  isProd,
+  trustProxy: parseTrustProxy(process.env.TRUST_PROXY, isProd),
+  /** "Try demo" creates throwaway accounts that are deleted after demoTtlHours. */
+  demoEnabled: process.env.DEMO_ENABLED !== "false",
+  demoTtlHours: parsePositiveInt("DEMO_TTL_HOURS", 24),
+  rateLimits: {
+    /** New accounts (register + demo) per IP per hour. */
+    signupsPerHour: parsePositiveInt("RATE_LIMIT_SIGNUPS_PER_HOUR", 10),
+    /** Login attempts per IP per 15 minutes. */
+    loginsPer15Min: parsePositiveInt("RATE_LIMIT_LOGINS_PER_15_MIN", 20),
+    /** Backtests per user per hour (each can use up to 15s of CPU). */
+    backtestsPerHour: parsePositiveInt("RATE_LIMIT_BACKTESTS_PER_HOUR", 30),
+    /** Strategy validations (sandbox dry runs) per user per 10 minutes. */
+    validationsPer10Min: parsePositiveInt("RATE_LIMIT_VALIDATIONS_PER_10_MIN", 60),
+  },
 } as const;
 
 export type Config = typeof config;

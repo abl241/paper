@@ -16,9 +16,15 @@ export default function Header() {
         <div className={styles.actions}>
           {user ? (
             <>
-              <span className={styles.userLabel}>@{user.username}</span>
+              {user.isDemo ? (
+                <span className={styles.demoBadge} title="This account and its data are deleted 24 hours after it was created">
+                  Demo account · resets daily
+                </span>
+              ) : (
+                <span className={styles.userLabel}>@{user.username}</span>
+              )}
               <button className={styles.button} type="button" onClick={logout}>
-                Log out
+                {user.isDemo ? "End demo" : "Log out"}
               </button>
             </>
           ) : (

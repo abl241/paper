@@ -82,6 +82,8 @@ Backend health check at `/health`: API status plus a PostgreSQL connectivity pro
 
 ### Shared pieces
 - JWT auth (register / login); Strategy Lab, Research, and Portfolio require a session
+- **Try the demo**: one click creates a throwaway account seeded with the strategy templates; it and its data are deleted after 24 hours (`DEMO_TTL_HOURS`)
+- Rate limits on sign-ups, logins, backtests and strategy validation (see `.env.example`)
 - Exchange-agnostic market layer (Gemini REST + WS, Coinbase REST)
 - Concurrent paper fills use SQL transactions with row locks so cash and positions stay consistent
 - Shared `PriceChart` buy/sell markers (Strategies, Research, and Market Focus fills overlay)
