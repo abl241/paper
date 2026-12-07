@@ -52,19 +52,35 @@ export function resolveBacktestInterval(
 
 export { BACKTEST_RANGES, type BacktestRange };
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 const RANGE_MS: Record<Exclude<BacktestRange, "max">, number> = {
-  "7d": 7 * 24 * 60 * 60 * 1000,
-  "30d": 30 * 24 * 60 * 60 * 1000,
-  "90d": 90 * 24 * 60 * 60 * 1000,
+  "7d": 7 * DAY_MS,
+  "30d": 30 * DAY_MS,
+  "90d": 90 * DAY_MS,
 };
 
-export function filterBarsByRange<T extends { time: number }>(
-  bars: T[],
+/**
+ * "max" per interval. Sized so a cold first run stays near 30 Coinbase pages or fewer;
+ * later runs read the store.
+ */
+const MAX_RANGE_MS: Record<string, number> = {
+  "1m": 3 * DAY_MS,
+  "5m": 14 * DAY_MS,
+  "15m": 60 * DAY_MS,
+  "1h": 365 * DAY_MS,
+  "6h": 2 * 365 * DAY_MS,
+  "1d": 5 * 365 * DAY_MS,
+};
+
+/** Oldest bar open time (ms) a backtest over `range` reads. */
+export function backtestRangeStart(
   range: BacktestRange,
-): T[] {
-  if (range === "max" || bars.length === 0) return bars;
-  const cutoffMs = Date.now() - RANGE_MS[range];
-  const cutoffSec = cutoffMs / 1000;
-  const filtered = bars.filter((bar) => bar.time >= cutoffSec);
-  return filtered.length >= 2 ? filtered : bars.slice(-Math.min(bars.length, 50));
+  interval: string,
+  nowMs = Date.now(),
+): number {
+  if (range === "max") {
+    return nowMs - (MAX_RANGE_MS[interval] ?? 365 * DAY_MS);
+  }
+  return nowMs - RANGE_MS[range];
 }

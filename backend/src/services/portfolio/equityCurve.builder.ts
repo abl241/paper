@@ -2,6 +2,7 @@ import type { Candle } from "../../types/market.js";
 import type { EquityPoint, Trade } from "../../types/portfolio.js";
 import type { EquityResolution } from "../../types/settings.js";
 import { roundAmount, roundUsd } from "../../utils/decimal.js";
+import { DEFAULT_LOOKBACK_MS } from "../market/candleIntervals.js";
 import { marketService } from "../market/market.service.js";
 
 const MAX_POINTS = 480;
@@ -162,11 +163,10 @@ export async function buildMarkedEquityCurve(
   await Promise.all(
     symbols.map(async (symbol) => {
       try {
-        const candles = await marketService.getCandles(
-          symbol,
-          resolution,
-          exchange,
-        );
+        // Only the span the curve covers, up to the interval's usual lookback.
+        const candles = await marketService.getCandles(symbol, resolution, exchange, {
+          from: Math.max(startMs - stepMs, endMs - DEFAULT_LOOKBACK_MS[resolution]),
+        });
         candleMap.set(
           symbol,
           [...candles].sort(

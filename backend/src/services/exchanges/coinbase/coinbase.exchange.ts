@@ -1,7 +1,7 @@
 import { AppError } from "../../../types/api.js";
 import type { Candle, MarketTrade, OrderBook, Ticker } from "../../../types/market.js";
 import { normalizeSymbol } from "../../../utils/symbols.js";
-import type { CandleFetchOptions, Exchange } from "../types.js";
+import { MAX_RANGE_BARS, type CandleFetchOptions, type Exchange } from "../types.js";
 import { CoinbaseClient } from "./coinbase.client.js";
 import {
   mapCoinbaseCandles,
@@ -47,6 +47,7 @@ const PAGE_CANDLES = 300;
 /** Cap how far back we walk for fullHistory (~15y of daily bars). */
 const MAX_FULL_HISTORY_SECONDS = 60 * 60 * 24 * 365 * 15;
 const MAX_PAGES = 40;
+const MAX_RANGE_PAGES = Math.ceil(MAX_RANGE_BARS / PAGE_CANDLES);
 
 export class CoinbaseExchange implements Exchange {
   readonly name = "coinbase";
@@ -150,6 +151,49 @@ export class CoinbaseExchange implements Exchange {
     );
 
     return mapCoinbaseCandles(symbol, data.candles ?? []);
+  }
+
+  /**
+   * Every bar with open time in [fromMs, toMs], walked forward in pages Coinbase accepts.
+   * Coinbase omits bars with no trades, so a page can be short or empty mid-range.
+   */
+  async getCandleRange(
+    symbol: string,
+    interval: string,
+    fromMs: number,
+    toMs: number,
+  ): Promise<Candle[]> {
+    const productId = this.toExchangeSymbol(symbol);
+    const granularity = this.toCoinbaseGranularity(interval);
+    const grainSeconds = GRANULARITY_SECONDS[granularity] ?? 60 * 60 * 24;
+    const from = Math.floor(fromMs / 1000);
+    const to = Math.floor(toMs / 1000);
+    const pages = Math.ceil((to - from + 1) / (grainSeconds * PAGE_CANDLES));
+    if (pages > MAX_RANGE_PAGES) {
+      throw new AppError(
+        `Candle range too large (${pages} pages)`,
+        400,
+        "CANDLE_RANGE_TOO_LARGE",
+      );
+    }
+
+    const byTime = new Map<number, Candle>();
+    for (let start = from; start <= to; start += grainSeconds * PAGE_CANDLES) {
+      // Both ends are inclusive, so one page spans PAGE_CANDLES bars exactly.
+      const end = Math.min(to, start + grainSeconds * (PAGE_CANDLES - 1));
+      const data = await this.client.get<CoinbaseCandlesResponse>(
+        `/api/v3/brokerage/market/products/${encodeURIComponent(productId)}/candles`,
+        { start, end, granularity },
+      );
+      for (const candle of mapCoinbaseCandles(symbol, data.candles ?? [])) {
+        const time = candle.timestamp.getTime();
+        if (time >= fromMs && time <= toMs) byTime.set(time, candle);
+      }
+    }
+
+    return [...byTime.values()].sort(
+      (a, b) => a.timestamp.getTime() - b.timestamp.getTime(),
+    );
   }
 
   private async fetchCandlesPaged(
