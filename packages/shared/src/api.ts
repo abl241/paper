@@ -311,6 +311,13 @@ export type StrategyRunStatus = "running" | "stopped";
 /** Derived from heartbeat freshness while status is running. */
 export type StrategyRunPresence = "active" | "idle" | "stopped";
 
+/**
+ * How a running run advances: "background" means the server evaluates every closed bar
+ * with or without a browser open; "presence" means bars only process while the
+ * Strategies tab is sending heartbeats (missed bars are caught up on return).
+ */
+export type StrategyRunEvaluation = "background" | "presence";
+
 export interface StrategyRunTrade {
   id: string;
   symbol: string;
@@ -340,6 +347,7 @@ export interface StrategyRunView {
   exchange: PreferredExchange | null;
   status: StrategyRunStatus;
   presence: StrategyRunPresence;
+  evaluation: StrategyRunEvaluation;
   lastProcessedBarTime: string | null;
   lastHeartbeatAt: string | null;
   lastError: string | null;

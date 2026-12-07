@@ -49,7 +49,7 @@ An order placed on one bar fills at the next bar's open, in backtests and in liv
  Markets, charts  ◄── WebSocket ──  stream broker ◄─── one socket ─────────── Gemini WS
  Portfolio, Lab   ◄──── REST ─────  routes → services                         Gemini REST
  Research                           ├─ trading      (row-locked fills)        Coinbase REST
-                                    ├─ live runner  (catch-up, bar-time fills)
+                                    ├─ live runner  (bar-close scheduler, catch-up fills)
                                     ├─ research     (backtest engine)
                                     ├─ strategy sandbox (isolated-vm)
                                     └─ candle store ──────► PostgreSQL
@@ -59,9 +59,9 @@ The parts that took the most thought:
 
 **Running untrusted code.** Strategies are user-written TypeScript. They are transpiled with esbuild and run inside an `isolated-vm` isolate: a separate V8 heap capped at 32 MB, a CPU timeout on every call, and no `require`, network or filesystem. A backtest also has a wall-clock budget. The strategy sees a frozen `StrategyContext` and nothing else.
 
-**One runtime for backtest and live.** Backtests and live runs share the sandbox, the indicator library and the order sizing code. Live runs are driven by page heartbeats rather than a timer, so an idle account makes no exchange calls. When the user returns, every closed bar since the last one processed is evaluated in order, filled at the next bar's open, and stamped with the bar's time, which keeps the history table and chart markers aligned with the candle that produced each signal.
+**One runtime for backtest and live.** Backtests and live runs share the sandbox, the indicator library and the order sizing code. Live runs are evaluated by a scheduler outside the request path: shortly after each bar closes it syncs that candle series once for every run on it, then evaluates each run. It runs inside the API process locally and as a separate worker process in production, with a Postgres advisory lock so only one scheduler is ever active. Demo accounts stay presence-gated (they only advance while the Strategies tab sends heartbeats), so abandoned demos make no exchange calls. Whenever a run falls behind, every closed bar since the last one processed is evaluated in order, filled at the next bar's open, and stamped with the bar's time, which keeps the history table and chart markers aligned with the candle that produced each signal.
 
-**Keeping the books right.** Manual orders and strategy fills go through the same path, which takes row locks on the portfolio and position inside a transaction. Two orders racing for the same cash cannot both succeed. A live tick holds a lock on its run row, so two tabs heartbeating at once never fill the same bar twice; if any fill in a tick fails, the whole tick rolls back and the error is recorded on the run.
+**Keeping the books right.** Manual orders and strategy fills go through the same path, which takes row locks on the portfolio and position inside a transaction. Two orders racing for the same cash cannot both succeed. A live tick holds a lock on its run row, so the scheduler, a second scheduler during a deploy, or a legacy heartbeat never fill the same bar twice; if any fill in a tick fails, the whole tick rolls back and the error is recorded on the run.
 
 **Market data.** The backend holds one upstream Gemini WebSocket and fans updates out to browsers, reference-counting subscriptions so symbols nobody is watching are dropped. Closed candles are written to Postgres once and read from there afterwards; gaps are fetched from the exchange, and Gemini's short history is extended with Coinbase candles for longer backtests.
 
@@ -114,6 +114,7 @@ Migrations run when the backend starts. A few things worth knowing:
 - `@paper/shared` builds on `npm install`. If you change it while `npm run dev` is running, run `npm run build:shared`.
 - `isolated-vm` is a native module tied to the Node version. After switching Node, run `npm rebuild isolated-vm`.
 - Node must start with `--no-node-snapshot` for the sandbox. The `dev`, `start` and test scripts already pass it.
+- Live strategy runs advance on bar close from a scheduler inside the API (`LIVE_RUNNER_MODE=inline`, the default). To run it as its own process like production, set `LIVE_RUNNER_MODE=worker` and start `npm run dev:worker -w backend` next to `npm run dev`.
 
 ## Layout
 
@@ -126,4 +127,4 @@ docs/              design notes and screenshots
 
 ## Limits
 
-Paper fills assume your order is small enough not to move the market: there is no slippage model or order book depth. Only market orders exist. Live runs advance while a browser has the portfolio's Strategies tab open; moving them to a background worker is planned in [docs/backend-restructure-plan.md](docs/backend-restructure-plan.md).
+Paper fills assume your order is small enough not to move the market: there is no slippage model or order book depth. Only market orders exist. Live runs are evaluated by polling (every 15 seconds by default) rather than pushed bar-close events, so a fill can land up to about 25 seconds after the bar closes. Demo accounts' runs still only advance while the Strategies tab is open (`LIVE_RUN_PRESENCE_GATE`). Backtests still run inside the request; moving them to the worker is the remaining step of [docs/backend-restructure-plan.md](docs/backend-restructure-plan.md).

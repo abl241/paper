@@ -6,7 +6,9 @@
   "scripts": {
     "dev": "NODE_OPTIONS=--no-node-snapshot tsx watch src/index.ts",
     "build": "npx tsc && mkdir -p dist/db/migrations && cp src/db/migrations/*.sql dist/db/migrations/",
+    "dev:worker": "NODE_OPTIONS=--no-node-snapshot LIVE_RUNNER_MODE=worker tsx watch src/worker.ts",
     "start": "node --no-node-snapshot dist/index.js",
+    "start:worker": "node --no-node-snapshot dist/worker.js",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json",
     "test": "npm run test:unit && npm run test:integration",
     "test:unit": "node --no-node-snapshot --import tsx --import ./test/helpers/env.ts --test test/unit/*.test.ts",

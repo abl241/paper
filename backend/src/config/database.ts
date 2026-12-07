@@ -9,8 +9,8 @@ export type Queryable = pg.Pool | PoolClient;
 
 export const pool = new Pool({
   connectionString: config.databaseUrl,
-  // Neon pooled connections: keep this small so API (+ future workers) stay under free-tier limits.
-  max: 10,
+  // Neon: keep API + worker pools together under the free-tier connection limit.
+  max: config.databasePoolMax,
 });
 
 pool.on("error", (err) => {

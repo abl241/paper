@@ -28,8 +28,17 @@ const HEARTBEAT_MS = 25_000;
 const CANDLE_REFRESH_MS = 90_000;
 const DEFAULT_SYMBOL = "BTC-USD";
 
+/** Whether new bars are being processed right now. */
+function isAdvancing(run: StrategyRun): boolean {
+  return (
+    run.status === "running" &&
+    (run.evaluation === "background" || run.presence === "active")
+  );
+}
+
 function presenceHeadline(run: StrategyRun): string {
   if (run.status === "stopped") return "Stopped";
+  if (run.evaluation === "background") return "Running on the server";
   if (run.presence === "active") return "Watching live candles";
   return "Armed — open this tab to process new bars";
 }
@@ -38,10 +47,13 @@ function presenceDetail(run: StrategyRun): string {
   if (run.status === "stopped") {
     return "This run is no longer trading. Start again to arm the strategy on new closed bars.";
   }
-  if (run.presence === "active") {
-    return "This page is sending heartbeats, so closed bars are evaluated and paper fills can happen.";
+  if (run.evaluation === "background") {
+    return "The server evaluates each bar shortly after it closes, so paper fills keep happening after you close this tab.";
   }
-  return "The strategy stays armed, but bars only process while this Strategies tab is open (heartbeat every ~25s).";
+  if (run.presence === "active") {
+    return "This run only advances while this tab is open. Closed bars are evaluated and paper fills can happen.";
+  }
+  return "This run only advances while this Strategies tab is open; missed closed bars are caught up when you return.";
 }
 
 function formatTime(value: string | null): string {
@@ -283,8 +295,9 @@ export default function StrategiesSection() {
     <div>
       <p className={styles.lead}>
         Run one Strategy Lab strategy on live market candles for this portfolio.
-        Paper fills apply while you keep this tab open; when you return, missed
-        closed bars are catch-up replayed.{" "}
+        The server evaluates each closed bar and places paper fills, even with
+        this tab closed. Demo accounts only advance while the tab is open, and
+        catch up on missed bars when you return.{" "}
         <Link className={styles.inlineLink} to="/strategy-lab">
           Open Strategy Lab
         </Link>
@@ -388,7 +401,7 @@ export default function StrategiesSection() {
             className={`${styles.statusStrip} ${
               run.status === "stopped"
                 ? styles.statusStopped
-                : run.presence === "active"
+                : isAdvancing(run)
                   ? styles.statusActive
                   : styles.statusIdle
             }`}
@@ -468,7 +481,10 @@ export default function StrategiesSection() {
               {trades.length === 0 ? (
                 <p className={styles.chartFootnote}>
                   Need new closed bars after arming before the strategy can
-                  signal. Keep this tab open while the run is live.
+                  signal.
+                  {run.evaluation === "presence"
+                    ? " Keep this tab open while the run is live."
+                    : " Fills appear here as bars close."}
                 </p>
               ) : null}
             </div>
