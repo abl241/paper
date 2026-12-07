@@ -233,7 +233,7 @@ function toSeriesMarkers(
       position: isBuy ? "belowBar" : "aboveBar",
       color: isBuy ? "#067a4b" : "#c2312b",
       shape: isBuy ? "arrowUp" : "arrowDown",
-      text: marker.label ?? "",
+      text: marker.label ?? (isBuy ? "B" : "S"),
     });
   }
 
