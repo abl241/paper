@@ -148,7 +148,7 @@ export class AuthService {
     };
   }
 
-  /** Delete demo accounts older than the TTL. Safe to call often. */
+  /** Delete demo accounts older than the TTL. Runs at startup and before each new demo. */
   async deleteExpiredDemoAccounts(now = new Date()): Promise<number> {
     const cutoff = new Date(now.getTime() - config.demoTtlHours * 60 * 60 * 1000);
     const deleted = await deleteDemoUsersCreatedBefore(cutoff);

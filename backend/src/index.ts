@@ -16,12 +16,9 @@ async function start(): Promise<void> {
 
   await runMigrations();
 
-  const demoCleanup = setInterval(() => {
-    authService.deleteExpiredDemoAccounts().catch((err) => {
-      logger.error("auth", "demo cleanup failed", err);
-    });
-  }, 60 * 60 * 1000);
-  demoCleanup.unref();
+  // Expired demos are also swept whenever a new demo starts. No timer: on Neon's free
+  // tier an hourly query would wake the database around the clock.
+  await authService.deleteExpiredDemoAccounts();
 
   const app = createApp();
   const server = createServer(app);
@@ -33,7 +30,6 @@ async function start(): Promise<void> {
 
   const shutdown = async (signal: string) => {
     logger.info("backend", `received ${signal}, shutting down`);
-    clearInterval(demoCleanup);
     await shutdownWebSocketServer(wss);
     server.close();
     await closePool();
