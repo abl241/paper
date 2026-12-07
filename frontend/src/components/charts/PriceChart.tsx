@@ -231,9 +231,9 @@ function toSeriesMarkers(
     result.push({
       time: snapped,
       position: isBuy ? "belowBar" : "aboveBar",
-      color: isBuy ? "#15803d" : "#b91c1c",
+      color: isBuy ? "#067a4b" : "#c2312b",
       shape: isBuy ? "arrowUp" : "arrowDown",
-      text: marker.label ?? (isBuy ? "B" : "S"),
+      text: marker.label ?? "",
     });
   }
 
@@ -288,19 +288,20 @@ export default function PriceChart({
       autoSize: true,
       layout: {
         background: { type: ColorType.Solid, color: "#ffffff" },
-        textColor: "#64748b",
+        textColor: "#667085",
+        fontFamily: "Inter, system-ui, sans-serif",
         fontSize: 12,
         attributionLogo: false,
       },
       grid: {
-        vertLines: { color: "#e2e8f0" },
-        horzLines: { color: "#e2e8f0" },
+        vertLines: { color: "#eef0f3" },
+        horzLines: { color: "#eef0f3" },
       },
       rightPriceScale: {
-        borderColor: "#e2e8f0",
+        borderColor: "#eef0f3",
       },
       timeScale: {
-        borderColor: "#e2e8f0",
+        borderColor: "#eef0f3",
         timeVisible: true,
         secondsVisible: false,
       },
@@ -311,12 +312,12 @@ export default function PriceChart({
       crosshair: {
         mode: CrosshairMode.Normal,
         horzLine: {
-          color: "#94a3b8",
-          labelBackgroundColor: "#334155",
+          color: "#98a2b3",
+          labelBackgroundColor: "#344054",
         },
         vertLine: {
-          color: "#94a3b8",
-          labelBackgroundColor: "#334155",
+          color: "#98a2b3",
+          labelBackgroundColor: "#344054",
         },
       },
     });
@@ -367,17 +368,17 @@ export default function PriceChart({
 
     if (mode === "candle") {
       const series = chart.addSeries(CandlestickSeries, {
-        upColor: "#15803d",
-        downColor: "#b91c1c",
-        borderUpColor: "#15803d",
-        borderDownColor: "#b91c1c",
-        wickUpColor: "#15803d",
-        wickDownColor: "#b91c1c",
+        upColor: "#067a4b",
+        downColor: "#c2312b",
+        borderUpColor: "#067a4b",
+        borderDownColor: "#c2312b",
+        wickUpColor: "#067a4b",
+        wickDownColor: "#c2312b",
       });
       candleSeriesRef.current = series;
     } else {
       const series = chart.addSeries(LineSeries, {
-        color: "#1d4ed8",
+        color: "#2b59c3",
         lineWidth: 2,
         crosshairMarkerVisible: true,
         crosshairMarkerRadius: 4,
@@ -516,7 +517,7 @@ export default function PriceChart({
             className={styles.legendSwatch}
             style={{
               background:
-                mode === "candle" ? (up ? "#15803d" : "#b91c1c") : "#1d4ed8",
+                mode === "candle" ? (up ? "#067a4b" : "#c2312b") : "#2b59c3",
             }}
           />
           {mode === "candle" ? "Candles" : "Close"}

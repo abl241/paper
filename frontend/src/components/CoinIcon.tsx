@@ -80,6 +80,8 @@ function PairCoin({
   );
 }
 
+const USD_QUOTES = new Set(["USD", "USDC", "USDT"]);
+
 export default function CoinIcon({
   symbol,
   size = "md",
@@ -88,7 +90,8 @@ export default function CoinIcon({
   const base = baseAsset(symbol).toUpperCase();
   const quote = quoteAsset(symbol)?.toUpperCase() ?? null;
 
-  if (!quote) {
+  // Most pairs are quoted in dollars; a quote badge there is noise.
+  if (!quote || USD_QUOTES.has(quote)) {
     return <SingleCoin asset={base} size={size} className={className} />;
   }
 

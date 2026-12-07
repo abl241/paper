@@ -378,7 +378,7 @@ export default function MarketFocusPage() {
         <CoinIcon symbol={symbol} size="lg" />
         <div>
           <h1 className={styles.title}>{symbol}</h1>
-          <p className={styles.subtitle}>Focused market view</p>
+          <p className={styles.subtitle}>Spot · quoted in {symbol.split("-")[1] ?? "USD"}</p>
         </div>
         {displayTicker && (
           <div className={styles.heroPrice}>

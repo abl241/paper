@@ -39,7 +39,6 @@ export function tradesToPriceMarkers(
     time: trade.time,
     side: trade.side,
     price: trade.price,
-    label: trade.side === "buy" ? "B" : "S",
   }));
 }
 

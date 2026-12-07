@@ -10,5 +10,5 @@
 
 .message {
   margin: 0;
-  color: #64748b;
+  color: var(--ink-muted);
 }

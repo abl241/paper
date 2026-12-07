@@ -13,7 +13,7 @@ import {
   register as registerRequest,
   startDemo as startDemoRequest,
 } from "../api/auth";
-import type { LoginInput, PublicUser, RegisterInput } from "../types/auth";
+import { ApiError, type LoginInput, type PublicUser, type RegisterInput } from "../types/auth";
 import { clearStoredToken, getStoredToken, setStoredToken } from "../utils/token";
 
 interface AuthContextValue {
@@ -47,8 +47,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setUser(currentUser);
         }
       })
-      .catch(() => {
-        clearStoredToken();
+      .catch((error: unknown) => {
+        // Only a rejected token ends the session. A network error or a server
+        // that is restarting should not log the user out.
+        if (error instanceof ApiError && error.status === 401) {
+          clearStoredToken();
+        }
       })
       .finally(() => {
         if (!cancelled) {
