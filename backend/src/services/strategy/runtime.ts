@@ -10,6 +10,7 @@ export type {
   OrderIntent,
   StrategyBar,
   StrategyEffects,
+  StrategyOrderView,
   StrategyParams,
   StrategyPositionView,
   StrategySnapshot,

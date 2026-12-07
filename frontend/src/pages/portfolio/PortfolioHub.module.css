@@ -368,6 +368,51 @@
   padding-top: 0.25rem;
 }
 
+.asideSpaced {
+  margin-top: 1.75rem;
+}
+
+.orderTag {
+  margin-left: 0.4rem;
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  background: var(--surface-muted);
+  color: var(--ink-muted);
+  font-size: 0.6875rem;
+  font-weight: 600;
+}
+
+.orderLog {
+  margin: 0.75rem 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--ink-muted);
+  font-size: 0.8125rem;
+  line-height: 1.7;
+}
+
+.checkboxRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  color: var(--ink-2);
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.checkboxRow input {
+  margin-top: 0.2rem;
+}
+
+.checkboxHint {
+  display: block;
+  margin-top: 0.15rem;
+  color: var(--ink-faint);
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+
 .sideToggle {
   display: grid;
   grid-template-columns: 1fr 1fr;

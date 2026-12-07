@@ -3,6 +3,7 @@ import { pool, type Queryable } from "../config/database.js";
 import type {
   PreferredExchange,
   PortfolioRecord,
+  SlippageModel,
 } from "../types/portfolio.js";
 import { parseDecimal } from "../utils/decimal.js";
 
@@ -13,6 +14,7 @@ interface PortfolioRow {
   starting_cash: string;
   cash_balance: string;
   exchange: string | null;
+  slippage_model: string;
   is_default: boolean;
   archived_at: Date | null;
   created_at: Date;
@@ -27,6 +29,7 @@ export function mapPortfolio(row: PortfolioRow): PortfolioRecord {
     startingCash: parseDecimal(row.starting_cash),
     cashBalance: parseDecimal(row.cash_balance),
     exchange: row.exchange as PreferredExchange | null,
+    slippageModel: row.slippage_model as SlippageModel,
     isDefault: row.is_default,
     archivedAt: row.archived_at,
     createdAt: row.created_at,
@@ -35,7 +38,7 @@ export function mapPortfolio(row: PortfolioRow): PortfolioRecord {
 }
 
 const PORTFOLIO_SELECT = `id, user_id, name, starting_cash, cash_balance, exchange,
-  is_default, archived_at, created_at, updated_at`;
+  slippage_model, is_default, archived_at, created_at, updated_at`;
 
 export async function findPortfoliosByUserId(
   userId: string,
@@ -150,6 +153,7 @@ export async function updatePortfolioMeta(
   input: {
     name?: string;
     exchange?: PreferredExchange | null;
+    slippageModel?: SlippageModel;
   },
 ): Promise<PortfolioRecord> {
   const result = await pool.query<PortfolioRow>(
@@ -157,6 +161,7 @@ export async function updatePortfolioMeta(
      SET
        name = COALESCE($2, name),
        exchange = CASE WHEN $3::boolean THEN $4 ELSE exchange END,
+       slippage_model = COALESCE($5, slippage_model),
        updated_at = NOW()
      WHERE id = $1
      RETURNING ${PORTFOLIO_SELECT}`,
@@ -165,6 +170,7 @@ export async function updatePortfolioMeta(
       input.name ?? null,
       input.exchange !== undefined,
       input.exchange === undefined ? null : input.exchange,
+      input.slippageModel ?? null,
     ],
   );
   return mapPortfolio(result.rows[0]);
@@ -188,6 +194,8 @@ export async function resetPortfolioBooks(
   portfolioId: string,
   startingCash: number,
 ): Promise<PortfolioRecord> {
+  // Orders reference trades, so they go first.
+  await client.query(`DELETE FROM orders WHERE portfolio_id = $1`, [portfolioId]);
   await client.query(`DELETE FROM trades WHERE portfolio_id = $1`, [portfolioId]);
   await client.query(`DELETE FROM positions WHERE portfolio_id = $1`, [
     portfolioId,

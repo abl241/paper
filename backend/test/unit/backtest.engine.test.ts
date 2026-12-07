@@ -7,6 +7,7 @@ import {
   type StrategyBar,
 } from "../../src/services/strategy/runtime.js";
 import {
+  LIMIT_DIP_SOURCE,
   RSI_MEAN_REVERSION_SOURCE,
   SMA_CROSS_SOURCE,
 } from "../../src/services/strategy/strategyApi.js";
@@ -191,5 +192,139 @@ describe("backtest metrics", () => {
     assert.ok(hourly !== null && daily !== null);
     assertClose(hourly / daily, Math.sqrt(24), "hourly vs daily scale");
     assert.equal(sharpeRatio([100, 100, 100], 3600), null);
+  });
+});
+
+describe("limit orders in backtests", () => {
+  /** Explicit OHLC bars, one hour apart. */
+  function ohlc(rows: [number, number, number, number][]): StrategyBar[] {
+    return rows.map(([open, high, low, close], i) => ({
+      time: 1_700_000_000 + i * 3600,
+      open,
+      high,
+      low,
+      close,
+      volume: 1,
+    }));
+  }
+
+  const strategyBody = (body: string) =>
+    compile(`export default function strategy(ctx: StrategyContext) {\n${body}\n}`);
+
+  const run = (body: string, bars: StrategyBar[], feeBps = 0) =>
+    runBacktest({
+      strategy: strategyBody(body),
+      params: {},
+      bars,
+      symbol: "BTC-USD",
+      startingCapital: 10_000,
+      feeBps,
+    });
+
+  it("a resting buy fills at its limit on the first later bar whose low reaches it", () => {
+    const result = run(
+      `if (ctx.bars.length === 1) ctx.buy({ quantity: 10, limitPrice: 95 });`,
+      ohlc([
+        [100, 101, 94, 100], // placed here; same-bar range must not fill it
+        [100, 101, 96, 99],
+        [99, 99, 94, 97],
+        [97, 98, 96, 97],
+      ]),
+    );
+    assert.equal(result.trades.length, 1);
+    const [trade] = result.trades;
+    assert.equal(trade.orderType, "limit");
+    assert.equal(trade.price, 95);
+    assert.equal(trade.quantity, 10);
+    assert.equal(trade.time, new Date((1_700_000_000 + 2 * 3600) * 1000).toISOString());
+    assert.equal(result.stats.endingEquity, 10_000 - 950 + 970);
+  });
+
+  it("a gap through the limit fills at the open", () => {
+    const result = run(
+      `if (ctx.bars.length === 1) ctx.buy({ quantity: 1, limitPrice: 95 });`,
+      ohlc([
+        [100, 100, 99, 100],
+        [90, 92, 88, 91],
+      ]),
+    );
+    assert.equal(result.trades[0].price, 90);
+  });
+
+  it("a take-profit sell limit closes the position", () => {
+    const result = run(
+      `if (ctx.bars.length === 1) ctx.buy({ quantity: 2 });
+       if (ctx.position.size > 0 && ctx.openOrders.length === 0) ctx.sell({ limitPrice: 110 });`,
+      ohlc([
+        [100, 100, 100, 100],
+        [100, 101, 99, 100], // market buy fills at this open
+        [100, 105, 99, 104],
+        [104, 112, 103, 111], // sell limit reached
+        [111, 111, 110, 110],
+      ]),
+      10,
+    );
+    assert.deepEqual(
+      result.trades.map((t) => [t.side, t.orderType, t.price]),
+      [
+        ["buy", "market", 100],
+        ["sell", "limit", 110],
+      ],
+    );
+    assert.equal(result.stats.winRate, 100);
+    assertClose(result.stats.feesPaid!, 0.2 + 0.22, "fees on both legs");
+  });
+
+  it("orders that are never reached stay open and are reported", () => {
+    const result = run(
+      `if (ctx.bars.length === 1) ctx.buy({ quantity: 1, limitPrice: 50 });`,
+      ohlc([
+        [100, 101, 99, 100],
+        [100, 101, 99, 100],
+      ]),
+    );
+    assert.equal(result.trades.length, 0);
+    assert.ok(result.logs.includes("1 limit order(s) still open at end of series"));
+  });
+
+  it("cancelOrders removes resting orders before they fill", () => {
+    const result = run(
+      `if (ctx.bars.length === 1) ctx.buy({ quantity: 1, limitPrice: 95 });
+       if (ctx.bars.length === 2) ctx.cancelOrders();`,
+      ohlc([
+        [100, 101, 99, 100],
+        [100, 101, 99, 100],
+        [100, 100, 90, 92],
+      ]),
+    );
+    assert.equal(result.trades.length, 0);
+  });
+
+  it("a crossed buy without the cash for it is skipped", () => {
+    const result = run(
+      `if (ctx.bars.length === 1) {
+         ctx.buy({ quantity: 60, limitPrice: 95 });
+         ctx.buy({ quantity: 60, limitPrice: 95 });
+       }`,
+      ohlc([
+        [100, 101, 99, 100],
+        [100, 100, 90, 92],
+      ]),
+    );
+    assert.equal(result.trades.length, 1);
+    assert.ok(result.logs.includes("limit buy skipped — insufficient cash"));
+  });
+
+  it("the limit dip template trades with limit orders on the wave series", () => {
+    const result = runBacktest({
+      strategy: compile(LIMIT_DIP_SOURCE),
+      params: { period: 10, dipPct: 2, targetPct: 3 },
+      bars: waveBars(200),
+      symbol: "BTC-USD",
+      startingCapital: 10_000,
+      feeBps: 10,
+    });
+    assert.ok(result.trades.length >= 2);
+    assert.ok(result.trades.every((t) => t.orderType === "limit"));
   });
 });

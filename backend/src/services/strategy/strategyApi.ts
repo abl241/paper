@@ -35,6 +35,20 @@ interface OrderIntent {
   quantity?: number;
   fractionOfEquity?: number;
   fractionOfCash?: number;
+  /**
+   * Rest a limit order at this price instead of trading at market. A buy fills once
+   * price trades at or below it, a sell at or above; it stays open across bars until
+   * it fills or you cancel it. Size is fixed when the order is placed.
+   */
+  limitPrice?: number;
+}
+
+/** One of this strategy's resting limit orders. */
+interface OpenOrderView {
+  id: string;
+  side: "buy" | "sell";
+  quantity: number;
+  limitPrice: number;
 }
 
 interface Indicators {
@@ -71,13 +85,20 @@ interface StrategyContext {
   portfolio: PortfolioView;
   /** User-defined strategy parameters from the Lab. */
   params: Record<string, number | string | boolean>;
-  /** Submit a paper buy. Size via quantity, fractionOfEquity, or fractionOfCash. */
+  /** This strategy's resting limit orders. */
+  openOrders: OpenOrderView[];
+  /**
+   * Submit a paper buy. Size via quantity, fractionOfEquity, or fractionOfCash.
+   * Add limitPrice for a resting limit order; without it the buy fills at market.
+   */
   buy(order?: OrderIntent): void;
   /**
    * Sell some or all of the current long. Bare sell() closes this strategy
    * run's net long only — not other manual holdings on the same symbol.
    */
   sell(order?: OrderIntent): void;
+  /** Cancel every resting limit order this strategy placed. */
+  cancelOrders(): void;
   /** Technical indicator helpers. */
   indicator: Indicators;
   /** Append a message to strategy logs. */
@@ -132,6 +153,33 @@ export default function strategy(ctx: StrategyContext) {
     ctx.buy({ fractionOfEquity: 0.15 });
   } else if (rsi > overbought && ctx.position.size > 0) {
     ctx.sell();
+  }
+}
+`;
+
+export const LIMIT_DIP_SOURCE = `/**
+ * Dip buyer with limit orders — rest a bid below the market, take profit with a limit sell.
+ */
+export default function strategy(ctx: StrategyContext) {
+  const dipPct = Number(ctx.params.dipPct ?? 2) / 100;
+  const targetPct = Number(ctx.params.targetPct ?? 3) / 100;
+  const period = Number(ctx.params.period ?? 20);
+
+  if (ctx.bars.length < period) {
+    ctx.log("Warming up");
+    return;
+  }
+
+  const trend = ctx.indicator.sma(ctx.bars, period);
+  const hasBid = ctx.openOrders.some((order) => order.side === "buy");
+  const hasTarget = ctx.openOrders.some((order) => order.side === "sell");
+
+  if (ctx.position.size === 0) {
+    // Re-quote the bid each bar so it follows the trend.
+    if (hasBid) ctx.cancelOrders();
+    ctx.buy({ fractionOfCash: 0.25, limitPrice: trend * (1 - dipPct) });
+  } else if (!hasTarget) {
+    ctx.sell({ limitPrice: ctx.position.averageCost * (1 + targetPct) });
   }
 }
 `;

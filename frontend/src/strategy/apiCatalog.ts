@@ -63,7 +63,36 @@ export const STRATEGY_API_CATALOG: ApiCatalogEntry[] = [
     notes:
       "Buys are long-only in the current sandbox. Insufficient cash skips the fill and logs a message.",
     jsdoc:
-      "Submit a paper buy. Size via quantity, fractionOfEquity, or fractionOfCash.",
+      "Submit a paper buy. Size via quantity, fractionOfEquity, or fractionOfCash. Add limitPrice for a resting limit order.",
+  },
+  {
+    id: "ctx.openOrders",
+    name: "ctx.openOrders",
+    category: "Orders",
+    symbols: ["openOrders"],
+    signature: "openOrders: OpenOrderView[]",
+    description:
+      "This strategy's resting limit orders: id, side, quantity and limitPrice. Placed with buy/sell plus limitPrice.",
+    params: [],
+    returns: "OpenOrderView[]",
+    example: `const hasBid = ctx.openOrders.some((o) => o.side === "buy");\nif (!hasBid && ctx.position.size === 0) {\n  ctx.buy({ fractionOfCash: 0.25, limitPrice: ctx.price * 0.98 });\n}`,
+    related: ["ctx.cancelOrders", "ctx.buy", "OrderIntent"],
+    notes:
+      "Limits fill once price trades through them: in backtests on a later bar's range, live when the quote crosses. Size is fixed when placed.",
+    jsdoc: "This strategy's resting limit orders.",
+  },
+  {
+    id: "ctx.cancelOrders",
+    name: "ctx.cancelOrders",
+    category: "Orders",
+    symbols: ["cancelOrders"],
+    signature: "cancelOrders(): void",
+    description: "Cancel every resting limit order this strategy placed.",
+    params: [],
+    returns: "void",
+    example: `// Re-quote a bid each bar\nctx.cancelOrders();\nctx.buy({ quantity: 0.1, limitPrice: ctx.price * 0.99 });`,
+    related: ["ctx.openOrders", "ctx.buy"],
+    jsdoc: "Cancel every resting limit order this strategy placed.",
   },
   {
     id: "ctx.sell",
@@ -337,11 +366,12 @@ export const STRATEGY_API_CATALOG: ApiCatalogEntry[] = [
     category: "Types",
     symbols: ["OrderIntent"],
     signature:
-      "interface OrderIntent { symbol?: string; quantity?: number; fractionOfEquity?: number; fractionOfCash?: number }",
-    description: "Optional sizing for buy/sell. Prefer one of quantity or a fraction field.",
+      "interface OrderIntent { symbol?: string; quantity?: number; fractionOfEquity?: number; fractionOfCash?: number; limitPrice?: number }",
+    description:
+      "Optional sizing for buy/sell. Prefer one of quantity or a fraction field. Add limitPrice to rest a limit order instead of trading at market.",
     params: [],
     returns: "n/a",
-    example: `ctx.buy({ fractionOfCash: 0.25 });`,
+    example: `ctx.buy({ fractionOfCash: 0.25 });\nctx.buy({ fractionOfCash: 0.25, limitPrice: ctx.price * 0.98 });`,
     related: ["ctx.buy", "ctx.sell"],
     notes: "symbol on OrderIntent is reserved; the runtime currently uses ctx.symbol.",
     jsdoc: "Optional order sizing for buy/sell.",
@@ -478,6 +508,16 @@ interface OrderIntent {
   quantity?: number;
   fractionOfEquity?: number;
   fractionOfCash?: number;
+  /** Rest a limit order at this price instead of trading at market. */
+  limitPrice?: number;
+}
+
+/** One of this strategy's resting limit orders. */
+interface OpenOrderView {
+  id: string;
+  side: "buy" | "sell";
+  quantity: number;
+  limitPrice: number;
 }
 
 interface Indicators {
@@ -518,6 +558,10 @@ interface StrategyContext {
   buy(order?: OrderIntent): void;
   ${jsdocBlock(sell.jsdoc, "  ")}
   sell(order?: OrderIntent): void;
+  ${jsdocBlock(getApiEntry("ctx.openOrders")!.jsdoc, "  ")}
+  openOrders: OpenOrderView[];
+  ${jsdocBlock(getApiEntry("ctx.cancelOrders")!.jsdoc, "  ")}
+  cancelOrders(): void;
   ${jsdocBlock(getApiEntry("ctx.indicator")!.jsdoc, "  ")}
   indicator: Indicators;
   ${jsdocBlock(log.jsdoc, "  ")}
