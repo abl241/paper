@@ -153,6 +153,22 @@
   color: var(--ink);
 }
 
+button.ctaSecondary {
+  font-family: inherit;
+  cursor: pointer;
+}
+
+button.ctaSecondary:disabled {
+  opacity: 0.7;
+  cursor: progress;
+}
+
+.ctaError {
+  flex-basis: 100%;
+  color: #b91c1c;
+  font-size: 0.875rem;
+}
+
 .ctaSecondary:hover {
   background: var(--accent-soft);
   border-color: color-mix(in srgb, var(--accent) 35%, transparent);

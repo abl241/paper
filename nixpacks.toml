@@ -2,7 +2,7 @@
 cmds = ["npm ci --include=dev"]
 
 [phases.build]
-cmds = ["npm run build -w backend"]
+cmds = ["npm run build:shared", "npm run build -w backend"]
 
 [start]
 cmd = "npm run start -w backend"

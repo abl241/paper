@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import TryDemoButton from "../components/TryDemoButton";
 import { useAuth } from "../contexts/AuthContext";
 import styles from "./HomePage.module.css";
 
@@ -101,6 +102,9 @@ export default function HomePage() {
             <Link className={styles.ctaPrimary} to={primaryTo}>
               {primaryLabel}
             </Link>
+            {!isAuthenticated && (
+              <TryDemoButton className={styles.ctaSecondary} errorClassName={styles.ctaError} />
+            )}
             <Link className={styles.ctaSecondary} to={secondaryTo}>
               {secondaryLabel}
             </Link>

@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
+import TryDemoButton from "../components/TryDemoButton";
 import { useAuth } from "../contexts/AuthContext";
 import styles from "./AuthForm.module.css";
 
@@ -78,6 +79,13 @@ export default function LoginPage() {
       <p className={styles.footer}>
         Need an account? <Link className={styles.link} to="/register">Register</Link>
       </p>
+
+      <div className={styles.demo}>
+        <p className={styles.demoText}>
+          Just looking? Start a demo account with sample strategies. It's deleted after 24 hours.
+        </p>
+        <TryDemoButton className={styles.demoButton} errorClassName={styles.error} />
+      </div>
     </section>
   );
 }

@@ -48,6 +48,16 @@
   color: var(--ink-muted);
 }
 
+.demoBadge {
+  padding: 0.25rem 0.625rem;
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+}
+
 .link {
   padding: 0.5rem 0.75rem;
   border-radius: var(--radius-sm);
