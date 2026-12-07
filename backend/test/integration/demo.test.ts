@@ -5,7 +5,8 @@ import { pool } from "../../src/config/database.js";
 import { authService } from "../../src/services/auth/auth.service.js";
 import { STRATEGY_TEMPLATES } from "../../src/services/strategy/templates.js";
 import { useTestDatabase } from "../helpers/db.js";
-import { createAccount } from "../helpers/fixtures.js";
+import { installFakeExchange } from "../helpers/fakeExchange.js";
+import { createAccount, hourlyTimes } from "../helpers/fixtures.js";
 import { useTestServer } from "../helpers/http.js";
 
 useTestDatabase();
@@ -31,6 +32,47 @@ describe("demo accounts", () => {
 
     const portfolios = await api.request<ApiResponse<unknown[]>>("GET", "/portfolios", { token });
     assert.equal(portfolios.body.data.length, 1);
+  });
+
+  it("seeds two weeks of history through the real fill, catch-up and backtest paths", async () => {
+    const exchange = installFakeExchange("gemini");
+    // 20 days of hourly bars; a slow sine wave so the SMA crossover flips a few times.
+    const times = hourlyTimes(20 * 24, 20 * 24);
+    for (const [symbol, base] of [["BTC-USD", 60_000], ["ETH-USD", 3_000], ["SOL-USD", 150], ["LINK-USD", 15]] as const) {
+      exchange.setTicker(symbol, { bid: base, ask: base * 1.0005 });
+      exchange.setBars(
+        symbol,
+        "1h",
+        times.map((time, i) => {
+          const close = base * (1 + 0.08 * Math.sin(i / 30));
+          return { time, open: close * 0.999, close };
+        }),
+      );
+    }
+
+    const { user } = await authService.createDemoAccount();
+
+    const trades = await pool.query<{ symbol: string; strategy_run_id: string | null; executed_at: Date }>(
+      `SELECT t.symbol, t.strategy_run_id, t.executed_at FROM trades t
+       JOIN portfolios p ON p.id = t.portfolio_id WHERE p.user_id = $1`,
+      [user.id],
+    );
+    const manual = trades.rows.filter((t) => t.strategy_run_id === null);
+    const fromStrategy = trades.rows.filter((t) => t.strategy_run_id !== null);
+    assert.equal(manual.length, 4);
+    assert.ok(fromStrategy.length > 0, "the live run should have replayed bars into fills");
+    const dayAgo = Date.now() - 24 * 3600 * 1000;
+    assert.ok(manual.every((t) => t.executed_at.getTime() < dayAgo), "manual fills are stamped in the past");
+
+    const runs = await pool.query("SELECT 1 FROM strategy_runs WHERE user_id = $1 AND status = 'running'", [user.id]);
+    assert.equal(runs.rowCount, 1);
+    const backtests = await pool.query("SELECT 1 FROM backtests WHERE user_id = $1", [user.id]);
+    assert.equal(backtests.rowCount, 1);
+    const unvalidated = await pool.query(
+      "SELECT 1 FROM strategies WHERE user_id = $1 AND validation_status <> 'valid'",
+      [user.id],
+    );
+    assert.equal(unvalidated.rowCount, 0);
   });
 
   it("each visitor gets a separate account", async () => {

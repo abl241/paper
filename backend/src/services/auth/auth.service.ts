@@ -16,6 +16,7 @@ import { portfolioService } from "../portfolio/portfolio.service.js";
 import { settingsService } from "../settings/settings.service.js";
 import { strategyService } from "../strategy/strategy.service.js";
 import { STRATEGY_TEMPLATES } from "../strategy/templates.js";
+import { seedDemoAccount } from "./demoSeed.js";
 import { logger } from "../../utils/logger.js";
 import type {
   AuthResponse,
@@ -116,7 +117,8 @@ export class AuthService {
 
   /**
    * A throwaway account for visitors who want to look around without signing up:
-   * the normal default portfolio and settings, plus every strategy template.
+   * the normal default portfolio and settings, every strategy template, and
+ * two weeks of seeded activity (see demoSeed.ts).
    * Nobody knows its password; the token lives as long as the account does.
    */
   async createDemoAccount(): Promise<AuthResponse> {
@@ -138,9 +140,13 @@ export class AuthService {
       return created;
     });
 
+    const strategies = [];
     for (const template of STRATEGY_TEMPLATES) {
-      await strategyService.createStrategy(user.id, { templateId: template.id });
+      const created = await strategyService.createStrategy(user.id, { templateId: template.id });
+      const { strategy } = await strategyService.validateStrategy(user.id, created.id);
+      strategies.push(strategy);
     }
+    await seedDemoAccount(user.id, strategies);
 
     return {
       token: createToken(user, `${config.demoTtlHours}h`),
