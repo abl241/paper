@@ -84,6 +84,11 @@ export const config = {
   databaseUrl: requireDatabaseUrl(),
   corsOrigin: parseCorsOrigins(process.env.CORS_ORIGIN),
   exchange: process.env.EXCHANGE ?? "gemini",
+  /**
+   * "synthetic" swaps every exchange for deterministic offline prices and skips the
+   * upstream Gemini socket. Used by the end-to-end suite; never set in production.
+   */
+  marketData: process.env.MARKET_DATA === "synthetic" ? "synthetic" : "live",
   geminiBaseUrl: process.env.GEMINI_BASE_URL ?? "https://api.gemini.com",
   geminiWsUrl: process.env.GEMINI_WS_URL ?? "wss://ws.gemini.com",
   coinbaseBaseUrl: process.env.COINBASE_BASE_URL ?? "https://api.coinbase.com",

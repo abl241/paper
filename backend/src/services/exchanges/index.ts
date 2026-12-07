@@ -2,6 +2,7 @@ import { config } from "../../config/index.js";
 import { AppError } from "../../types/api.js";
 import { createCoinbaseExchange } from "./coinbase/coinbase.exchange.js";
 import { createGeminiExchange } from "./gemini/gemini.exchange.js";
+import { createSyntheticExchange } from "./synthetic/synthetic.exchange.js";
 import type { Exchange } from "./types.js";
 
 export const EXCHANGE_NAMES = ["gemini", "coinbase"] as const;
@@ -28,6 +29,9 @@ export function parseExchangeName(
 }
 
 export function createExchange(name: ExchangeName): Exchange {
+  if (config.marketData === "synthetic") {
+    return createSyntheticExchange(name);
+  }
   switch (name) {
     case "gemini":
       return createGeminiExchange(config.geminiBaseUrl);
