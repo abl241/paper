@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { beforeEach, describe, it } from "node:test";
+import { findOrdersByPortfolioId } from "../../src/models/order.model.js";
 import { findPositionsByPortfolioId } from "../../src/models/position.model.js";
 import { liveRunnerService } from "../../src/services/strategy/liveRunner.service.js";
 import { tradingService } from "../../src/services/trading/trading.service.js";
@@ -261,5 +262,39 @@ describe("liveRunnerService", () => {
     const view = await liveRunnerService.heartbeat(account.userId, account.portfolioId);
     assert.equal(view?.trades.length, 1, view?.logs.join("\n"));
     assert.equal(view?.trades[0].quantity, 500);
+  });
+
+  it("live limit orders rest under the run, catch-up limits are skipped, stop cancels them", async () => {
+    const strategy = await createTestStrategy(
+      account.userId,
+      `export default function strategy(ctx: StrategyContext) {
+        ctx.cancelOrders();
+        ctx.buy({ quantity: 0.5, limitPrice: 150 });
+      }`,
+    );
+    const run = await liveRunnerService.start(account.userId, account.portfolioId, {
+      strategyId: strategy.id,
+      symbol: SYMBOL,
+    });
+    exchange.appendBars(SYMBOL, INTERVAL, [flat(times[30]), flat(times[31])]);
+
+    const view = await liveRunnerService.heartbeat(account.userId, account.portfolioId);
+    assert.ok(view?.logs.some((l) => l.includes("catch-up limit buy skipped")), view?.logs.join("\n"));
+    assert.ok(view?.logs.some((l) => l.includes("resting @ 150.00")));
+
+    const open = await findOrdersByPortfolioId(account.portfolioId, { status: "open" });
+    assert.equal(open.length, 1);
+    assert.equal(open[0].strategyRunId, run.id);
+    assert.equal(open[0].quantity, 0.5);
+
+    // Next bar: the strategy cancels and re-quotes, so one order stays open.
+    exchange.appendBars(SYMBOL, INTERVAL, [flat(times[32])]);
+    await liveRunnerService.heartbeat(account.userId, account.portfolioId);
+    const all = await findOrdersByPortfolioId(account.portfolioId);
+    assert.deepEqual(all.map((o) => o.status).sort(), ["cancelled", "open"]);
+
+    await liveRunnerService.stop(account.userId, account.portfolioId);
+    const after = await findOrdersByPortfolioId(account.portfolioId, { status: "open" });
+    assert.equal(after.length, 0);
   });
 });

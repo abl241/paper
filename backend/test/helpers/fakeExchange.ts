@@ -25,6 +25,7 @@ export class FakeExchange implements Exchange {
   readonly name: string;
   private readonly candles = new Map<string, Candle[]>();
   private readonly tickers = new Map<string, Ticker>();
+  private readonly books = new Map<string, Pick<OrderBook, "bids" | "asks">>();
   /** Calls per method, for asserting upstream traffic. */
   readonly calls = { getTicker: 0, getCandles: 0, getCandleRange: 0 };
 
@@ -66,8 +67,19 @@ export class FakeExchange implements Exchange {
     return { ...ticker };
   }
 
+  /** Levels as [price, quantity] pairs; unsorted on purpose, as venues don't all promise order. */
+  setOrderBook(
+    symbol: string,
+    book: { bids: [number, number][]; asks: [number, number][] },
+  ): void {
+    const toLevels = (rows: [number, number][]) =>
+      rows.map(([price, quantity]) => ({ price, quantity }));
+    this.books.set(symbol, { bids: toLevels(book.bids), asks: toLevels(book.asks) });
+  }
+
   async getOrderBook(symbol: string): Promise<OrderBook> {
-    return { symbol, bids: [], asks: [], timestamp: new Date() };
+    const book = this.books.get(symbol) ?? { bids: [], asks: [] };
+    return { symbol, ...book, timestamp: new Date() };
   }
 
   async getTrades(): Promise<MarketTrade[]> {

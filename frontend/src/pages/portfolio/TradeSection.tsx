@@ -1,10 +1,15 @@
-import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import type { LimitOrder, SlippageModel } from "@paper/shared";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { getTicker, listSymbols } from "../../api/markets";
 import {
+  cancelOrder,
   executeBuy,
   executeSell,
   getPortfolioDetail,
+  listOrders,
+  placeLimitOrder,
+  updatePortfolio,
 } from "../../api/portfolios";
 import CoinIcon from "../../components/CoinIcon";
 import MarketSearchModal from "../../components/MarketSearchModal";
@@ -20,6 +25,10 @@ const PRESETS = [0.25, 0.5, 0.75, 1] as const;
 
 type Side = "buy" | "sell";
 type AmountMode = "quantity" | "usd";
+type OrderType = "market" | "limit";
+
+/** While orders rest, re-read them this often; the read also matches them server-side. */
+const ORDER_POLL_MS = 5_000;
 
 function baseAsset(symbol: string): string {
   return symbol.split("-")[0] ?? symbol;
@@ -56,6 +65,12 @@ export default function TradeSection() {
     parseSideParam(searchParams.get("side")),
   );
   const [amountMode, setAmountMode] = useState<AmountMode>("usd");
+  const [orderType, setOrderType] = useState<OrderType>("market");
+  const [limitPrice, setLimitPrice] = useState("");
+  const [slippageModel, setSlippageModel] = useState<SlippageModel>("quote");
+  const [savingSlippage, setSavingSlippage] = useState(false);
+  const [orders, setOrders] = useState<LimitOrder[]>([]);
+  const [cancellingId, setCancellingId] = useState<string | null>(null);
   const [amount, setAmount] = useState("");
   const [pickerOpen, setPickerOpen] = useState(false);
   const [cashBalance, setCashBalance] = useState(0);
@@ -69,7 +84,26 @@ export default function TradeSection() {
   const [loading, setLoading] = useState(true);
 
   const asset = baseAsset(selectedSymbol);
-  const fillPrice = side === "buy" ? ticker?.ask : ticker?.bid;
+  const quotePrice = side === "buy" ? ticker?.ask : ticker?.bid;
+  const parsedLimit = Number(limitPrice);
+  const validLimit = Number.isFinite(parsedLimit) && parsedLimit > 0;
+  /** Price amounts convert at: the quote for market orders, the limit for limits. */
+  const fillPrice =
+    orderType === "limit" ? (validLimit ? parsedLimit : undefined) : quotePrice;
+  /** A limit already through the quote fills at once as a taker. */
+  const marketable =
+    orderType === "limit" &&
+    validLimit &&
+    quotePrice !== undefined &&
+    quotePrice > 0 &&
+    (side === "buy" ? quotePrice <= parsedLimit : quotePrice >= parsedLimit);
+  const openOrders = orders.filter((order) => order.status === "open");
+  const recentClosed = orders.filter((order) => order.status !== "open").slice(0, 5);
+
+  const refreshOrders = useCallback(async () => {
+    if (!portfolioId) return;
+    setOrders(await listOrders(portfolioId));
+  }, [portfolioId]);
 
   useEffect(() => {
     if (portfolioId) {
@@ -102,6 +136,7 @@ export default function TradeSection() {
 
         setSymbols(nextSymbols);
         setSelectedSymbol(selected);
+        setSlippageModel(detail.portfolio.slippageModel);
         setCashBalance(detail.cashBalance);
         setAvailableQuantity(position?.quantity ?? 0);
         setLoading(false);
@@ -158,6 +193,28 @@ export default function TradeSection() {
     };
   }, [selectedSymbol, exchange]);
 
+  useEffect(() => {
+    void refreshOrders().catch(() => undefined);
+  }, [refreshOrders]);
+
+  const hasOpenOrders = openOrders.length > 0;
+  useEffect(() => {
+    if (!hasOpenOrders || !portfolioId) return;
+    const timer = window.setInterval(() => {
+      void (async () => {
+        const before = orders.filter((order) => order.status === "open").length;
+        const next = await listOrders(portfolioId);
+        setOrders(next);
+        if (next.filter((order) => order.status === "open").length !== before) {
+          await refreshAccount(selectedSymbol);
+        }
+      })().catch(() => undefined);
+    }, ORDER_POLL_MS);
+    return () => window.clearInterval(timer);
+    // refreshAccount is recreated each render; the poll only needs the latest symbol.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasOpenOrders, portfolioId, orders, selectedSymbol]);
+
   const parsedAmount = Number(amount);
 
   const resolvedQuantity = useMemo(() => {
@@ -191,7 +248,49 @@ export default function TradeSection() {
     resolvedQuantity > 0 &&
     !tickerLoading &&
     !submitting &&
-    ticker !== null;
+    ticker !== null &&
+    (orderType === "market" || validLimit);
+
+  function switchOrderType(next: OrderType) {
+    if (next === orderType) return;
+    setOrderType(next);
+    setError(null);
+    setMessage(null);
+    // Start a limit at the current quote, rounded to cents, for the user to adjust.
+    if (next === "limit" && !limitPrice && quotePrice) {
+      setLimitPrice(quotePrice.toFixed(2));
+    }
+  }
+
+  async function toggleSlippage() {
+    if (!portfolioId) return;
+    const next: SlippageModel = slippageModel === "book" ? "quote" : "book";
+    setSavingSlippage(true);
+    setError(null);
+    try {
+      const updated = await updatePortfolio(portfolioId, { slippageModel: next });
+      setSlippageModel(updated.slippageModel);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to update fill model");
+    } finally {
+      setSavingSlippage(false);
+    }
+  }
+
+  async function handleCancel(orderId: string) {
+    if (!portfolioId) return;
+    setCancellingId(orderId);
+    setError(null);
+    try {
+      await cancelOrder(portfolioId, orderId);
+      await refreshOrders();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Cancel failed");
+      await refreshOrders().catch(() => undefined);
+    } finally {
+      setCancellingId(null);
+    }
+  }
 
   async function refreshAccount(symbol: string) {
     if (!portfolioId) {
@@ -308,6 +407,23 @@ export default function TradeSection() {
 
     try {
       const input = { symbol: selectedSymbol, quantity: resolvedQuantity };
+      if (orderType === "limit") {
+        const placed = await placeLimitOrder(portfolioId, {
+          ...input,
+          side,
+          limitPrice: parsedLimit,
+        });
+        await Promise.all([refreshAccount(selectedSymbol), refreshOrders()]);
+        setAmount("");
+        setConfirmOpen(false);
+        setMessage(
+          placed.execution
+            ? `Limit ${side} filled on arrival: ${formatQty(placed.execution.trade.quantity)} ${asset} at ${formatMoney(placed.execution.trade.executionPrice)}.`
+            : `Limit ${side} for ${formatQty(placed.order.quantity)} ${asset} resting at ${formatMoney(placed.order.limitPrice)}.`,
+        );
+        return;
+      }
+
       const result =
         side === "buy"
           ? await executeBuy(portfolioId, input)
@@ -316,8 +432,11 @@ export default function TradeSection() {
       await refreshAccount(selectedSymbol);
       setAmount("");
       setConfirmOpen(false);
+      const slip = result.fill
+        ? ` (avg of ${result.fill.levelsConsumed} level${result.fill.levelsConsumed === 1 ? "" : "s"}, ${result.fill.slippageBps.toFixed(1)} bps slippage)`
+        : "";
       setMessage(
-        `${side === "buy" ? "Bought" : "Sold"} ${formatQty(result.trade.quantity)} ${asset} at ${formatMoney(result.trade.executionPrice)}. Cash: ${formatMoney(result.cashBalance)}`,
+        `${side === "buy" ? "Bought" : "Sold"} ${formatQty(result.trade.quantity)} ${asset} at ${formatMoney(result.trade.executionPrice)}${slip}. Cash: ${formatMoney(result.cashBalance)}`,
       );
     } catch (err) {
       setConfirmOpen(false);
@@ -408,6 +527,46 @@ export default function TradeSection() {
         </div>
 
         <form className={styles.tradeForm} onSubmit={(event) => void handleSubmit(event)}>
+          <div className={styles.modeToggle} role="group" aria-label="Order type">
+            {(["market", "limit"] as const).map((type) => (
+              <button
+                key={type}
+                type="button"
+                aria-pressed={orderType === type}
+                className={
+                  orderType === type
+                    ? `${styles.modeTab} ${styles.modeTabActive}`
+                    : styles.modeTab
+                }
+                onClick={() => switchOrderType(type)}
+              >
+                {type === "market" ? "Market" : "Limit"}
+              </button>
+            ))}
+          </div>
+
+          {orderType === "limit" && (
+            <label className={styles.amountField}>
+              <span className={styles.label}>Limit price (USD)</span>
+              <div className={styles.amountInputWrap}>
+                <span className={styles.amountPrefix} aria-hidden="true">
+                  $
+                </span>
+                <input
+                  className={styles.amountInput}
+                  type="number"
+                  min="0"
+                  step="any"
+                  inputMode="decimal"
+                  placeholder="0.00"
+                  value={limitPrice}
+                  onChange={(event) => setLimitPrice(event.target.value)}
+                  required
+                />
+              </div>
+            </label>
+          )}
+
           <div className={styles.modeToggle} role="group" aria-label="Amount unit">
             <button
               type="button"
@@ -475,8 +634,14 @@ export default function TradeSection() {
               <>
                 <div className={styles.conversionRow}>
                   <span>Market {side === "buy" ? "ask" : "bid"}</span>
-                  <strong>{formatMoney(fillPrice ?? 0)}</strong>
+                  <strong>{formatMoney(quotePrice ?? 0)}</strong>
                 </div>
+                {orderType === "limit" && (
+                  <div className={styles.conversionRow}>
+                    <span>Limit</span>
+                    <strong>{validLimit ? formatMoney(parsedLimit) : "—"}</strong>
+                  </div>
+                )}
                 <div className={styles.conversionRow}>
                   <span>You {side === "buy" ? "pay" : "receive"}</span>
                   <strong>
@@ -492,11 +657,33 @@ export default function TradeSection() {
                   </strong>
                 </div>
                 <p className={styles.conversionHint}>
-                  Market order · fills at the live {side === "buy" ? "ask" : "bid"}
+                  {orderType === "limit"
+                    ? marketable
+                      ? `Marketable limit · fills now at the ${side === "buy" ? "ask" : "bid"} or better`
+                      : `Rests until the ${side === "buy" ? "ask falls to" : "bid rises to"} your limit, then fills at the limit`
+                    : slippageModel === "book"
+                      ? `Market order · walks the live order book (${side === "buy" ? "asks" : "bids"})`
+                      : `Market order · fills at the live ${side === "buy" ? "ask" : "bid"}`}
                 </p>
               </>
             )}
           </div>
+
+          <label className={styles.checkboxRow}>
+            <input
+              type="checkbox"
+              checked={slippageModel === "book"}
+              disabled={savingSlippage}
+              onChange={() => void toggleSlippage()}
+            />
+            <span>
+              Simulate slippage
+              <span className={styles.checkboxHint}>
+                Market orders walk order book depth instead of filling at the top of book.
+                Applies to this portfolio, strategies included.
+              </span>
+            </span>
+          </label>
 
           {error && (
             <div className={styles.error} role="alert">
@@ -512,13 +699,82 @@ export default function TradeSection() {
             type="submit"
             disabled={!canSubmit}
           >
-            {`${side === "buy" ? "Buy" : "Sell"} ${asset}`}
+            {`${orderType === "limit" ? "Place limit " : ""}${side === "buy" ? "buy" : "sell"} ${asset}`.replace(
+              /^./,
+              (c) => c.toUpperCase(),
+            )}
           </button>
         </form>
       </div>
 
       <aside className={styles.tradeAside}>
-        <h2 className={styles.sectionTitle}>Order preview</h2>
+        <h2 className={styles.sectionTitle}>Open orders</h2>
+        {openOrders.length === 0 ? (
+          <p className={styles.hint}>
+            No resting limit orders. Limits fill at their price once the live quote crosses
+            them; cash and size are checked again at the fill.
+          </p>
+        ) : (
+          <div className={styles.tableWrap}>
+            <table className={styles.table}>
+              <thead>
+                <tr>
+                  <th>Side</th>
+                  <th>Market</th>
+                  <th>Qty</th>
+                  <th>Limit</th>
+                  <th aria-label="Actions" />
+                </tr>
+              </thead>
+              <tbody>
+                {openOrders.map((order) => (
+                  <tr key={order.id}>
+                    <td className={order.side === "buy" ? styles.buy : styles.sell}>
+                      {order.side === "buy" ? "Buy" : "Sell"}
+                      {order.strategyRunId && (
+                        <span className={styles.orderTag}>strategy</span>
+                      )}
+                    </td>
+                    <td>{order.symbol}</td>
+                    <td>{formatQty(order.quantity)}</td>
+                    <td>{formatMoney(order.limitPrice)}</td>
+                    <td>
+                      <button
+                        type="button"
+                        className={styles.ghostButton}
+                        disabled={cancellingId === order.id}
+                        onClick={() => void handleCancel(order.id)}
+                      >
+                        {cancellingId === order.id ? "Cancelling…" : "Cancel"}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {recentClosed.length > 0 && (
+          <ul className={styles.orderLog}>
+            {recentClosed.map((order) => (
+              <li key={order.id}>
+                <span className={order.side === "buy" ? styles.buy : styles.sell}>
+                  {order.side === "buy" ? "Buy" : "Sell"}
+                </span>{" "}
+                {formatQty(order.quantity)} {baseAsset(order.symbol)} @{" "}
+                {formatMoney(order.limitPrice)} ·{" "}
+                {order.status === "filled"
+                  ? `filled at ${formatMoney(order.fillPrice ?? order.limitPrice)}`
+                  : order.status === "rejected"
+                    ? `rejected: ${order.rejectReason ?? "could not fill"}`
+                    : "cancelled"}
+              </li>
+            ))}
+          </ul>
+        )}
+
+        <h2 className={`${styles.sectionTitle} ${styles.asideSpaced}`}>Order preview</h2>
         <p className={styles.hint}>
           Enter a USD amount or an {asset} quantity. Presets use your available{" "}
           {side === "buy" ? "cash" : "position"}.
@@ -565,7 +821,7 @@ export default function TradeSection() {
               Confirm {side === "buy" ? "buy" : "sell"}
             </h2>
             <p className={styles.confirmLead}>
-              Place a paper market order for{" "}
+              Place a paper {orderType} order for{" "}
               <strong>{selectedSymbol}</strong>?
             </p>
             <dl className={styles.confirmDetails}>
@@ -587,10 +843,24 @@ export default function TradeSection() {
                   {resolvedUsd === null ? "—" : formatMoney(resolvedUsd)}
                 </dd>
               </div>
-              <div>
-                <dt>Fill at live {side === "buy" ? "ask" : "bid"}</dt>
-                <dd>{formatMoney(fillPrice ?? 0)}</dd>
-              </div>
+              {orderType === "limit" ? (
+                <div>
+                  <dt>Limit price</dt>
+                  <dd>
+                    {formatMoney(parsedLimit)}
+                    {marketable ? " · fills now" : " · rests"}
+                  </dd>
+                </div>
+              ) : (
+                <div>
+                  <dt>
+                    {slippageModel === "book"
+                      ? "Fill walks the book from"
+                      : `Fill at live ${side === "buy" ? "ask" : "bid"}`}
+                  </dt>
+                  <dd>{formatMoney(quotePrice ?? 0)}</dd>
+                </div>
+              )}
             </dl>
             <p className={styles.confirmHint}>
               Simulated fill only — no real exchange order is sent.

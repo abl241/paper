@@ -34,10 +34,15 @@ function dryRun(
     equity: cash,
     portfolio: { cash, equity: cash, positions: [] },
     params,
+    openOrders: [],
   };
 
   const effects: StrategyEffects = {
     buy(order) {
+      if (order.limitPrice !== undefined) {
+        logs.push(`limit buy @ ${order.limitPrice.toFixed(2)} placed`);
+        return;
+      }
       const qty = resolveBuyQty(order, cash, cash, price);
       const cost = qty * price;
       if (cost > cash) {
@@ -49,6 +54,10 @@ function dryRun(
       logs.push(`buy ${qty.toFixed(6)} ${symbol} @ ${price.toFixed(2)}`);
     },
     sell(order) {
+      if (order.limitPrice !== undefined) {
+        logs.push(`limit sell @ ${order.limitPrice.toFixed(2)} placed`);
+        return;
+      }
       const qty = order.quantity ?? positionSize;
       if (qty <= 0 || positionSize <= 0) {
         logs.push("sell skipped — flat");
@@ -58,6 +67,9 @@ function dryRun(
       cash += fill * price;
       positionSize -= fill;
       logs.push(`sell ${fill.toFixed(6)} ${symbol} @ ${price.toFixed(2)}`);
+    },
+    cancelOrders() {
+      logs.push("open orders cancelled");
     },
     log(message) {
       logs.push(message);

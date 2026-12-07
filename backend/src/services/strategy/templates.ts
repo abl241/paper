@@ -1,6 +1,7 @@
 import type { StrategyTemplate } from "../../types/strategy.js";
 import {
   BLANK_STRATEGY_SOURCE,
+  LIMIT_DIP_SOURCE,
   RSI_MEAN_REVERSION_SOURCE,
   SMA_CROSS_SOURCE,
 } from "./strategyApi.js";
@@ -38,6 +39,17 @@ export const STRATEGY_TEMPLATES: StrategyTemplate[] = [
     timeframe: "15m",
     params: { rsiPeriod: 14, oversold: 30, overbought: 70 },
     risk: { maxPositionPct: 20, stopLossPct: 4 },
+  },
+  {
+    id: "limit-dip",
+    name: "Limit Dip Buyer",
+    description: "Rest a limit bid below the trend, exit with a limit take-profit.",
+    tags: ["Mean Reversion"],
+    sourceCode: LIMIT_DIP_SOURCE,
+    symbols: ["BTC-USD"],
+    timeframe: "1h",
+    params: { period: 20, dipPct: 2, targetPct: 3 },
+    risk: { maxPositionPct: 25, stopLossPct: 5 },
   },
 ];
 

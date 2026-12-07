@@ -44,6 +44,7 @@ function snapshot(overrides: Partial<StrategySnapshot> = {}): StrategySnapshot {
     equity: 1000,
     portfolio: { cash: 1000, equity: 1000, positions: [] },
     params: {},
+    openOrders: [],
     ...overrides,
   };
 }
@@ -55,6 +56,7 @@ function capture() {
     effects: {
       buy: (intent: object) => calls.push(`buy ${JSON.stringify(intent)}`),
       sell: (intent: object) => calls.push(`sell ${JSON.stringify(intent)}`),
+      cancelOrders: () => calls.push("cancel"),
       log: (message: string) => calls.push(`log ${message}`),
     },
   };
@@ -246,6 +248,24 @@ describe("sandbox isolation", () => {
     const { calls, effects } = capture();
     strategy.evaluate(snapshot(), effects);
     assert.deepEqual(calls, ['buy {"quantity":2}', "sell {}"]);
+    strategy.dispose();
+  });
+
+  it("limit intents, cancels and open orders cross the sandbox boundary", () => {
+    const strategy = compile(`
+      ctx.log(String(ctx.openOrders.length) + ":" + ctx.openOrders[0].limitPrice);
+      ctx.cancelOrders();
+      ctx.buy({ fractionOfCash: 0.5, limitPrice: 95 });`);
+    const { calls, effects } = capture();
+    strategy.evaluate(
+      snapshot({ openOrders: [{ id: "o1", side: "buy", quantity: 1, limitPrice: 90 }] }),
+      effects,
+    );
+    assert.deepEqual(calls, [
+      "log 1:90",
+      "cancel",
+      'buy {"fractionOfCash":0.5,"limitPrice":95}',
+    ]);
     strategy.dispose();
   });
 });

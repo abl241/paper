@@ -15,6 +15,11 @@ import {
   updateStrategyRunState,
 } from "../../models/strategy-run.model.js";
 import { findStrategyForUser } from "../../models/strategy.model.js";
+import {
+  cancelOpenOrdersForRun,
+  cancelOpenStrategyOrdersForPortfolio,
+  findOrdersByPortfolioId,
+} from "../../models/order.model.js";
 import { findPositionsByPortfolioId } from "../../models/position.model.js";
 import { findTradesByStrategyRunId } from "../../models/trade.model.js";
 import { AppError } from "../../types/api.js";
@@ -58,6 +63,10 @@ const INTERVAL_SECONDS: Record<string, number> = {
 };
 
 type PendingOrder = { side: "buy" | "sell"; intent: OrderIntent };
+/** Limit placements and cancels, in the order the strategy asked for them. */
+type OrderAction =
+  | { kind: "limit"; side: "buy" | "sell"; intent: OrderIntent }
+  | { kind: "cancel" };
 
 export interface LiveRunnerOptions {
   /** See `config.liveRunner.mode`. Only "heartbeat" evaluates inside the heartbeat request. */
@@ -380,6 +389,8 @@ export class LiveRunnerService {
     }
 
     await stopRunningStrategyRunForPortfolio(portfolioId, userId);
+    // Orders belong to the run that placed them; a replaced run's orders go with it.
+    await cancelOpenStrategyOrdersForPortfolio(portfolioId);
 
     const run = await insertStrategyRun({
       userId,
@@ -411,7 +422,9 @@ export class LiveRunnerService {
       return latest ? await this.view(latest) : null;
     }
 
-    const logs = pushLog(running.logs, "Stopped by user");
+    const cancelled = await cancelOpenOrdersForRun(running.id);
+    let logs = pushLog(running.logs, "Stopped by user");
+    if (cancelled > 0) logs = pushLog(logs, `Cancelled ${cancelled} open limit order(s)`);
     await updateStrategyRunState(running.id, userId, { logs });
     const stopped = await stopStrategyRun(running.id, userId);
     return stopped ? await this.view(stopped) : null;
@@ -625,7 +638,7 @@ export class LiveRunnerService {
         pending = null;
       }
 
-      pending = await this.evaluateBar(client, {
+      const evaluated = await this.evaluateBar(client, {
         strategy: input.strategy,
         params: input.params,
         bars,
@@ -635,6 +648,14 @@ export class LiveRunnerService {
         portfolioId,
         runId: run.id,
         protectManualPositions: run.protectManualPositions,
+      });
+      pending = evaluated.pending;
+      logs = await this.applyOrderActions({
+        ...fillBase,
+        actions: evaluated.actions,
+        price: bar.close,
+        live: isLastNew,
+        logs,
       });
 
       lastProcessed = new Date(bar.time * 1000);
@@ -666,7 +687,96 @@ export class LiveRunnerService {
     );
   }
 
-  /** Evaluate the strategy on bars[0..barIndex]; returns the order it queued, if any. */
+  /**
+   * Place and cancel the run's limit orders. Cancels always apply. New limits are placed
+   * only from the live (newest) bar: replaying catch-up bars against resting orders would
+   * need the intrabar path, so a catch-up limit is logged and dropped.
+   */
+  private async applyOrderActions(input: {
+    client: PoolClient;
+    userId: string;
+    portfolioId: string;
+    runId: string;
+    symbol: string;
+    protectManualPositions: boolean;
+    actions: OrderAction[];
+    price: number;
+    live: boolean;
+    logs: string[];
+  }): Promise<string[]> {
+    let { logs } = input;
+    const { client } = input;
+    for (const action of input.actions) {
+      if (action.kind === "cancel") {
+        const count = await cancelOpenOrdersForRun(input.runId, client);
+        if (count > 0) logs = pushLog(logs, `cancelled ${count} limit order(s)`);
+        continue;
+      }
+      const limitPrice = action.intent.limitPrice!;
+      if (!input.live) {
+        logs = pushLog(logs, `catch-up limit ${action.side} skipped — limits place live only`);
+        continue;
+      }
+      if (!(Number.isFinite(limitPrice) && limitPrice > 0)) {
+        logs = pushLog(logs, `limit ${action.side} rejected — limitPrice must be positive`);
+        continue;
+      }
+
+      const portfolio = await portfolioService.requireOwnedPortfolio(
+        input.userId,
+        input.portfolioId,
+        {},
+        client,
+      );
+      const positions = await findPositionsByPortfolioId(input.portfolioId, client);
+      let quantity: number;
+      if (action.side === "buy") {
+        const equity = markEquity(portfolio.cashBalance, positions, input.symbol, input.price);
+        quantity = resolveBuyQty(action.intent, portfolio.cashBalance, equity, limitPrice);
+      } else {
+        const bookSize = positions.find((p) => p.symbol === input.symbol)?.quantity ?? 0;
+        const runNet = input.protectManualPositions
+          ? (await strategyRunHolding(client, input.runId, input.symbol)).quantity
+          : bookSize;
+        const requested =
+          action.intent.quantity !== undefined && Number.isFinite(action.intent.quantity)
+            ? action.intent.quantity
+            : runNet;
+        quantity = Math.min(requested, bookSize, runNet);
+      }
+      if (!(quantity > 0)) {
+        logs = pushLog(logs, `limit ${action.side} skipped — zero quantity`);
+        continue;
+      }
+
+      try {
+        const placed = await tradingService.placeLimitOrder(
+          input.userId,
+          input.portfolioId,
+          {
+            symbol: input.symbol,
+            side: action.side,
+            quantity,
+            limitPrice,
+            strategyRunId: input.runId,
+          },
+          client,
+        );
+        logs = pushLog(
+          logs,
+          placed.execution
+            ? `limit ${action.side} ${quantity.toFixed(6)} ${input.symbol} filled on arrival @ ${placed.execution.trade.executionPrice.toFixed(2)}`
+            : `limit ${action.side} ${quantity.toFixed(6)} ${input.symbol} resting @ ${limitPrice.toFixed(2)}`,
+        );
+      } catch (error) {
+        if (!(error instanceof AppError)) throw error;
+        logs = pushLog(logs, `limit ${action.side} rejected — ${error.message}`);
+      }
+    }
+    return logs;
+  }
+
+  /** Evaluate the strategy on bars[0..barIndex]; returns the orders it asked for. */
   private async evaluateBar(
     client: PoolClient,
     input: {
@@ -680,7 +790,7 @@ export class LiveRunnerService {
       runId: string;
       protectManualPositions: boolean;
     },
-  ): Promise<PendingOrder | null> {
+  ): Promise<{ pending: PendingOrder | null; actions: OrderAction[] }> {
     const portfolio = await portfolioService.requireOwnedPortfolio(
       input.userId,
       input.portfolioId,
@@ -703,7 +813,19 @@ export class LiveRunnerService {
     const unrealizedPnL =
       visibleSize > 0 ? (price - averageCost) * visibleSize : 0;
 
+    const openOrders = (
+      await findOrdersByPortfolioId(input.portfolioId, { status: "open" }, client)
+    )
+      .filter((order) => order.strategyRunId === input.runId)
+      .map((order) => ({
+        id: order.id,
+        side: order.side,
+        quantity: order.quantity,
+        limitPrice: order.limitPrice,
+      }));
+
     let pending: PendingOrder | null = null;
+    const actions: OrderAction[] = [];
     input.strategy.evaluate(
       {
         symbol: input.symbol,
@@ -730,20 +852,26 @@ export class LiveRunnerService {
           })),
         },
         params: input.params,
+        openOrders,
       },
       {
         buy(intent) {
-          pending = { side: "buy", intent };
+          if (intent.limitPrice !== undefined) actions.push({ kind: "limit", side: "buy", intent });
+          else pending = { side: "buy", intent };
         },
         sell(intent) {
-          pending = { side: "sell", intent };
+          if (intent.limitPrice !== undefined) actions.push({ kind: "limit", side: "sell", intent });
+          else pending = { side: "sell", intent };
+        },
+        cancelOrders() {
+          actions.push({ kind: "cancel" });
         },
         log() {
           // Strategy logs during live ticks are omitted to keep run logs trade-focused.
         },
       },
     );
-    return pending;
+    return { pending, actions };
   }
 
   private async fillIntent(input: {

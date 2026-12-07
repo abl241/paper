@@ -6,6 +6,7 @@ import type {
 } from "../strategy/runtime.js";
 import { StrategySandboxError } from "../strategy/sandbox.js";
 import { markEquity as markHoldings, resolveBuyQty } from "../strategy/sizing.js";
+import { limitFillOnBar } from "../trading/slippage.js";
 
 import type { BacktestEquityPoint, BacktestStats, BacktestTrade } from "@paper/shared";
 
@@ -27,6 +28,16 @@ export interface BacktestEngineResult {
   stats: BacktestStats;
   logs: string[];
 }
+
+interface RestingLimit {
+  id: string;
+  side: "buy" | "sell";
+  quantity: number;
+  limitPrice: number;
+}
+
+/** Log prefix: market fills keep their original wording. */
+const tag = (orderType: "market" | "limit") => (orderType === "limit" ? "limit " : "");
 
 const MAX_EQUITY_POINTS = 500;
 /** Wall-clock cap for a whole backtest, on top of the sandbox's per-bar limit. */
@@ -113,6 +124,9 @@ export function runBacktest(input: BacktestEngineInput): BacktestEngineResult {
   const queue: {
     pending: { side: "buy" | "sell"; intent: OrderIntent } | null;
   } = { pending: null };
+  /** Resting limit orders, oldest first. Size is fixed when placed. */
+  let openLimits: RestingLimit[] = [];
+  let nextLimitId = 1;
   const trades: BacktestTrade[] = [];
   const equityCurve: BacktestEquityPoint[] = [];
   const logs: string[] = [];
@@ -141,6 +155,84 @@ export function runBacktest(input: BacktestEngineInput): BacktestEngineResult {
       symbol,
       price,
     );
+
+  /** Buy `qty` at `price` if cash covers it with fees. Returns whether it filled. */
+  const fillBuy = (
+    qty: number,
+    price: number,
+    bar: StrategyBar,
+    orderType: "market" | "limit",
+  ): boolean => {
+    const notional = qty * price;
+    const fee = notional * feeRate;
+    const total = notional + fee;
+    if (!(qty > 0) || total > cash) {
+      pushLog(`${tag(orderType)}buy skipped — insufficient cash`);
+      return false;
+    }
+    const newSize = positionSize + qty;
+    averageCost = newSize > 0 ? (averageCost * positionSize + notional) / newSize : 0;
+    positionSize = newSize;
+    cash -= total;
+    feesPaid += fee;
+    trades.push({
+      time: new Date(bar.time * 1000).toISOString(),
+      side: "buy",
+      quantity: qty,
+      price,
+      fee,
+      orderType,
+    });
+    pushLog(
+      `fill ${tag(orderType)}buy ${qty.toFixed(6)} ${symbol} @ ${price.toFixed(2)} fee=${fee.toFixed(2)}`,
+    );
+    return true;
+  };
+
+  /** Sell up to `requested` (capped at the position) at `price`. Returns whether it filled. */
+  const fillSell = (
+    requested: number,
+    price: number,
+    bar: StrategyBar,
+    orderType: "market" | "limit",
+  ): boolean => {
+    const qty = Math.min(requested, positionSize);
+    if (!(qty > 0)) {
+      pushLog(`${tag(orderType)}sell skipped — flat`);
+      return false;
+    }
+    const notional = qty * price;
+    const fee = notional * feeRate;
+    const proceeds = notional - fee;
+    const pnl = proceeds - averageCost * qty;
+    cash += proceeds;
+    positionSize -= qty;
+    if (positionSize <= 1e-12) {
+      positionSize = 0;
+      averageCost = 0;
+    }
+    closedTrades += 1;
+    feesPaid += fee;
+    if (pnl > 0) {
+      closedWins += 1;
+      grossProfit += pnl;
+    } else {
+      grossLoss -= pnl;
+    }
+    trades.push({
+      time: new Date(bar.time * 1000).toISOString(),
+      side: "sell",
+      quantity: qty,
+      price,
+      fee,
+      orderType,
+    });
+    pushLog(
+      `fill ${tag(orderType)}sell ${qty.toFixed(6)} ${symbol} @ ${price.toFixed(2)} fee=${fee.toFixed(2)}`,
+    );
+    return true;
+  };
+
   const startedAt = Date.now();
 
   for (let i = 0; i < bars.length; i += 1) {
@@ -151,81 +243,36 @@ export function runBacktest(input: BacktestEngineInput): BacktestEngineResult {
       );
     }
 
-    // Fill orders queued on the previous bar at this bar's open.
+    // Fill market orders queued on the previous bar at this bar's open.
     const toFill = i > 0 ? queue.pending : null;
     if (toFill) {
       queue.pending = null;
       const fillPrice = bar.open;
       if (toFill.side === "buy") {
-        const equity = markEquity(fillPrice);
-        const qty = resolveBuyQty(toFill.intent, cash, equity, fillPrice);
-        const notional = qty * fillPrice;
-        const fee = notional * feeRate;
-        const total = notional + fee;
-        if (qty > 0 && total <= cash) {
-          const newSize = positionSize + qty;
-          averageCost =
-            newSize > 0
-              ? (averageCost * positionSize + notional) / newSize
-              : 0;
-          positionSize = newSize;
-          cash -= total;
-          feesPaid += fee;
-          trades.push({
-            time: new Date(bar.time * 1000).toISOString(),
-            side: "buy",
-            quantity: qty,
-            price: fillPrice,
-            fee,
-          });
-          pushLog(
-            `fill buy ${qty.toFixed(6)} ${symbol} @ ${fillPrice.toFixed(2)} fee=${fee.toFixed(2)}`,
-          );
-        } else {
-          pushLog("buy skipped — insufficient cash");
-        }
+        const qty = resolveBuyQty(toFill.intent, cash, markEquity(fillPrice), fillPrice);
+        fillBuy(qty, fillPrice, bar, "market");
       } else {
-        const qty = Math.min(
-          toFill.intent.quantity !== undefined &&
-            Number.isFinite(toFill.intent.quantity)
+        const requested =
+          toFill.intent.quantity !== undefined && Number.isFinite(toFill.intent.quantity)
             ? toFill.intent.quantity
-            : positionSize,
-          positionSize,
-        );
-        if (qty > 0) {
-          const notional = qty * fillPrice;
-          const fee = notional * feeRate;
-          const proceeds = notional - fee;
-          const costBasis = averageCost * qty;
-          const pnl = proceeds - costBasis;
-          cash += proceeds;
-          positionSize -= qty;
-          if (positionSize <= 1e-12) {
-            positionSize = 0;
-            averageCost = 0;
-          }
-          closedTrades += 1;
-          feesPaid += fee;
-          if (pnl > 0) {
-            closedWins += 1;
-            grossProfit += pnl;
-          } else {
-            grossLoss -= pnl;
-          }
-          trades.push({
-            time: new Date(bar.time * 1000).toISOString(),
-            side: "sell",
-            quantity: qty,
-            price: fillPrice,
-            fee,
-          });
-          pushLog(
-            `fill sell ${qty.toFixed(6)} ${symbol} @ ${fillPrice.toFixed(2)} fee=${fee.toFixed(2)}`,
-          );
-        } else {
-          pushLog("sell skipped — flat");
-        }
+            : positionSize;
+        fillSell(requested, fillPrice, bar, "market");
       }
+    }
+
+    // Resting limits placed on earlier bars fill when this bar's range reaches them.
+    if (openLimits.length > 0) {
+      const stillOpen: RestingLimit[] = [];
+      for (const order of openLimits) {
+        const fillPrice = limitFillOnBar(order.side, order.limitPrice, bar);
+        if (fillPrice === null) {
+          stillOpen.push(order);
+          continue;
+        }
+        if (order.side === "buy") fillBuy(order.quantity, fillPrice, bar, "limit");
+        else fillSell(order.quantity, fillPrice, bar, "limit");
+      }
+      openLimits = stillOpen;
     }
 
     const price = bar.close;
@@ -238,6 +285,25 @@ export function runBacktest(input: BacktestEngineInput): BacktestEngineResult {
       size: positionSize,
       averageCost,
       unrealizedPnL,
+    };
+
+    const placeLimit = (side: "buy" | "sell", intent: OrderIntent) => {
+      const limitPrice = intent.limitPrice!;
+      if (!(Number.isFinite(limitPrice) && limitPrice > 0)) {
+        pushLog(`limit ${side} rejected — limitPrice must be positive`);
+        return;
+      }
+      const quantity =
+        side === "buy"
+          ? resolveBuyQty(intent, cash, equity, limitPrice)
+          : intent.quantity !== undefined && Number.isFinite(intent.quantity)
+            ? Math.min(intent.quantity, positionSize)
+            : positionSize;
+      if (!(quantity > 0)) {
+        pushLog(`limit ${side} skipped — zero quantity`);
+        return;
+      }
+      openLimits.push({ id: `bt-${nextLimitId++}`, side, quantity, limitPrice });
     };
 
     strategy.evaluate(
@@ -255,13 +321,19 @@ export function runBacktest(input: BacktestEngineInput): BacktestEngineResult {
           positions: positionSize > 0 ? [position] : [],
         },
         params,
+        openOrders: openLimits.map((order) => ({ ...order })),
       },
       {
         buy(order) {
-          queue.pending = { side: "buy", intent: order };
+          if (order.limitPrice !== undefined) placeLimit("buy", order);
+          else queue.pending = { side: "buy", intent: order };
         },
         sell(order) {
-          queue.pending = { side: "sell", intent: order };
+          if (order.limitPrice !== undefined) placeLimit("sell", order);
+          else queue.pending = { side: "sell", intent: order };
+        },
+        cancelOrders() {
+          openLimits = [];
         },
         log(message) {
           pushLog(message);
@@ -284,6 +356,9 @@ export function runBacktest(input: BacktestEngineInput): BacktestEngineResult {
     });
   }
 
+  if (openLimits.length > 0) {
+    pushLog(`${openLimits.length} limit order(s) still open at end of series`);
+  }
   // Drop unfilled pending at end of series (no next bar).
   if (queue.pending) {
     pushLog("pending order dropped — no next bar to fill");

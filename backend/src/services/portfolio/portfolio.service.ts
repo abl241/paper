@@ -46,6 +46,7 @@ function toListItem(portfolio: PortfolioRecord): PortfolioListItem {
     cashBalance: portfolio.cashBalance,
     startingCash: portfolio.startingCash,
     exchange: portfolio.exchange,
+    slippageModel: portfolio.slippageModel,
     isDefault: portfolio.isDefault,
     archivedAt: portfolio.archivedAt?.toISOString() ?? null,
     createdAt: portfolio.createdAt.toISOString(),
@@ -213,6 +214,7 @@ export class PortfolioService {
     const updated = await updatePortfolioMeta(portfolioId, {
       name: input.name?.trim(),
       exchange: input.exchange,
+      slippageModel: input.slippageModel,
     });
     return toListItem(updated);
   }
