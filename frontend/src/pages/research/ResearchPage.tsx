@@ -78,9 +78,16 @@ export default function ResearchPage() {
         if (selected?.symbols[0]) {
           setSymbol(selected.symbols[0]);
         }
+        // Show the latest run, and point the form at it unless the URL picked a strategy.
         if (nextHistory[0]) {
           const detail = await getBacktest(nextHistory[0].id);
-          if (!cancelled) setResult(detail);
+          if (cancelled) return;
+          setResult(detail);
+          if (!strategyFromQuery) {
+            setStrategyId(detail.strategyId);
+            setSymbol(detail.symbol);
+            setRange(detail.rangeLabel);
+          }
         }
       } catch (err) {
         if (!cancelled) {
@@ -96,12 +103,13 @@ export default function ResearchPage() {
     };
   }, [isAuthenticated, strategyFromQuery]);
 
-  useEffect(() => {
-    const selected = strategies.find((item) => item.id === strategyId);
+  function selectStrategy(id: string) {
+    setStrategyId(id);
+    const selected = strategies.find((item) => item.id === id);
     if (selected?.symbols[0]) {
       setSymbol(selected.symbols[0]);
     }
-  }, [strategyId, strategies]);
+  }
 
   const equityPoints: EquityPoint[] = useMemo(() => {
     if (!result) return [];
@@ -254,7 +262,7 @@ export default function ResearchPage() {
               <span>Strategy</span>
               <select
                 value={strategyId}
-                onChange={(event) => setStrategyId(event.target.value)}
+                onChange={(event) => selectStrategy(event.target.value)}
               >
                 {strategies.map((item) => (
                   <option key={item.id} value={item.id}>
@@ -326,26 +334,82 @@ export default function ResearchPage() {
         ) : (
           <>
             <div className={styles.stats}>
-              <div>
-                <span className={styles.statLabel}>Return</span>
-                <strong>{formatPct(result.stats.totalReturnPct)}</strong>
-              </div>
-              <div>
-                <span className={styles.statLabel}>Max drawdown</span>
-                <strong>{formatPct(-Math.abs(result.stats.maxDrawdownPct))}</strong>
-              </div>
-              <div>
-                <span className={styles.statLabel}>Trades</span>
-                <strong>{result.stats.tradeCount}</strong>
-              </div>
-              <div>
-                <span className={styles.statLabel}>Win rate</span>
-                <strong>{result.stats.winRate.toFixed(1)}%</strong>
-              </div>
-              <div>
-                <span className={styles.statLabel}>Ending equity</span>
-                <strong>{formatMoney(result.stats.endingEquity)}</strong>
-              </div>
+              {(() => {
+                const st = result.stats;
+                const vsHold =
+                  st.buyHoldReturnPct === undefined
+                    ? null
+                    : st.totalReturnPct - st.buyHoldReturnPct;
+                const tone = (v: number | null | undefined) =>
+                  v === null || v === undefined || v === 0
+                    ? undefined
+                    : v > 0
+                      ? styles.statUp
+                      : styles.statDown;
+                const cells: { label: string; value: string; className?: string; hint?: string }[] = [
+                  {
+                    label: "Return",
+                    value: formatPct(st.totalReturnPct),
+                    className: tone(st.totalReturnPct),
+                  },
+                  ...(st.buyHoldReturnPct !== undefined
+                    ? [
+                        {
+                          label: "Buy & hold",
+                          value: formatPct(st.buyHoldReturnPct),
+                          hint: "Return from holding the symbol over the same bars",
+                        },
+                        {
+                          label: "vs buy & hold",
+                          value: `${vsHold! >= 0 ? "+" : ""}${vsHold!.toFixed(2)} pts`,
+                          className: tone(vsHold),
+                        },
+                      ]
+                    : []),
+                  {
+                    label: "Max drawdown",
+                    value: formatPct(-Math.abs(st.maxDrawdownPct)),
+                  },
+                  ...(st.sharpeRatio !== undefined
+                    ? [
+                        {
+                          label: "Sharpe",
+                          value: st.sharpeRatio === null ? "—" : st.sharpeRatio.toFixed(2),
+                          hint: "Annualised from per-bar equity returns, risk-free rate 0",
+                        },
+                      ]
+                    : []),
+                  { label: "Trades", value: String(st.tradeCount) },
+                  { label: "Win rate", value: `${st.winRate.toFixed(1)}%` },
+                  ...(st.profitFactor !== undefined
+                    ? [
+                        {
+                          label: "Profit factor",
+                          value: st.profitFactor === null ? "—" : st.profitFactor.toFixed(2),
+                          hint: "Gross realised profit divided by gross realised loss",
+                        },
+                      ]
+                    : []),
+                  ...(st.exposurePct !== undefined
+                    ? [
+                        {
+                          label: "Time in market",
+                          value: `${st.exposurePct.toFixed(0)}%`,
+                        },
+                      ]
+                    : []),
+                  ...(st.feesPaid !== undefined
+                    ? [{ label: "Fees paid", value: formatMoney(st.feesPaid) }]
+                    : []),
+                  { label: "Ending equity", value: formatMoney(st.endingEquity) },
+                ];
+                return cells.map((cell) => (
+                  <div key={cell.label} className={styles.stat} title={cell.hint}>
+                    <span className={styles.statLabel}>{cell.label}</span>
+                    <strong className={cell.className}>{cell.value}</strong>
+                  </div>
+                ));
+              })()}
             </div>
 
             {result.notes.length > 0 ? (

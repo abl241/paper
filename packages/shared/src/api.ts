@@ -376,6 +376,15 @@ export interface BacktestStats {
   winRate: number;
   endingEquity: number;
   startingCapital: number;
+  /** Return from holding the symbol over the same bars. Absent on backtests run before it existed. */
+  buyHoldReturnPct?: number;
+  /** Annualised Sharpe of per-bar equity returns (risk-free rate 0, crypto trades 365 days). */
+  sharpeRatio?: number | null;
+  /** Gross realised profit over gross realised loss; null when nothing lost. */
+  profitFactor?: number | null;
+  /** Share of bars that ended with an open position. */
+  exposurePct?: number;
+  feesPaid?: number;
 }
 
 export interface BacktestSummary {
