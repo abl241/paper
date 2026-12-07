@@ -74,12 +74,12 @@ The parts that took the most thought:
 | Frontend | React 19, TypeScript, Vite, React Router, CSS Modules, Monaco, Lightweight Charts |
 | Backend | Node 24, Express 5, TypeScript, zod, `ws`, isolated-vm, esbuild |
 | Data | PostgreSQL with versioned SQL migrations |
-| Testing | Node test runner, 110+ unit and integration tests against a real Postgres, GitHub Actions |
+| Testing | Node test runner, 110+ unit and integration tests against a real Postgres, Playwright end-to-end tests, GitHub Actions |
 | Deploy | Railway (API, config as code in `.railway/`), Vercel (frontend), Neon (Postgres) |
 
 ## Tests
 
-Unit tests cover the backtest engine (characterised against fixed series), indicator and sizing math, portfolio arithmetic and the sandbox. Integration tests run the HTTP API and services against a throwaway Postgres with a fake exchange, including concurrent fills, live-run catch-up, rate limits and demo seeding. CI runs typecheck, lint, tests and a production build on every push.
+Unit tests cover the backtest engine (characterised against fixed series), indicator and sizing math, portfolio arithmetic and the sandbox. Integration tests run the HTTP API and services against a throwaway Postgres with a fake exchange, including concurrent fills, live-run catch-up, rate limits and demo seeding. CI runs typecheck, lint, tests, a production build and the end-to-end suite on every push.
 
 ```bash
 docker compose up -d     # test Postgres on :5433
@@ -89,6 +89,14 @@ npm run typecheck
 ```
 
 The suite truncates every table, so it refuses any database whose name does not end in `_test`. Point it elsewhere with `TEST_DATABASE_URL`.
+
+End-to-end tests (`frontend/e2e`, Playwright) drive the real app in Chromium: the landing page and its market board, "Try the demo" landing on a seeded portfolio with positions and a moving equity curve, the seeded backtest's Sharpe and buy-and-hold stats in Research, and the Strategy Lab editor. Playwright starts the backend with `MARKET_DATA=synthetic`, an offline exchange whose prices are a fixed function of time, so runs never touch Gemini or Coinbase and seeding is deterministic. It uses a `paper_e2e` database on the same Postgres, dropped and recreated each run (override with `E2E_DATABASE_URL`; the name must end in `_e2e`).
+
+```bash
+docker compose up -d                          # same Postgres on :5433
+npx playwright install chromium -w frontend   # once; or set PLAYWRIGHT_CHANNEL=chrome to use installed Chrome
+npm run test:e2e
+```
 
 ## Running locally
 
