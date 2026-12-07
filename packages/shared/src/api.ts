@@ -311,6 +311,13 @@ export type StrategyRunStatus = "running" | "stopped";
 /** Derived from heartbeat freshness while status is running. */
 export type StrategyRunPresence = "active" | "idle" | "stopped";
 
+/**
+ * How a running run advances: "background" means the server evaluates every closed bar
+ * with or without a browser open; "presence" means bars only process while the
+ * Strategies tab is sending heartbeats (missed bars are caught up on return).
+ */
+export type StrategyRunEvaluation = "background" | "presence";
+
 export interface StrategyRunTrade {
   id: string;
   symbol: string;
@@ -340,6 +347,7 @@ export interface StrategyRunView {
   exchange: PreferredExchange | null;
   status: StrategyRunStatus;
   presence: StrategyRunPresence;
+  evaluation: StrategyRunEvaluation;
   lastProcessedBarTime: string | null;
   lastHeartbeatAt: string | null;
   lastError: string | null;
@@ -376,6 +384,15 @@ export interface BacktestStats {
   winRate: number;
   endingEquity: number;
   startingCapital: number;
+  /** Return from holding the symbol over the same bars. Absent on backtests run before it existed. */
+  buyHoldReturnPct?: number;
+  /** Annualised Sharpe of per-bar equity returns (risk-free rate 0, crypto trades 365 days). */
+  sharpeRatio?: number | null;
+  /** Gross realised profit over gross realised loss; null when nothing lost. */
+  profitFactor?: number | null;
+  /** Share of bars that ended with an open position. */
+  exposurePct?: number;
+  feesPaid?: number;
 }
 
 export interface BacktestSummary {

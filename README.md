@@ -1,196 +1,130 @@
 # Paper
 
-**Simulated crypto trading against live exchange data.**
+Paper trading for crypto, with a strategy engine that backtests and runs live on the same code.
 
-Paper is a full-stack trading sandbox. It streams live prices from Gemini and Coinbase, simulates fills, and tracks cash, positions, and PnL. No exchange API keys and no real capital; the goal is to see how a market stack behaves from tick to portfolio.
+Prices stream from Gemini and Coinbase. Orders fill at the real bid and ask against a simulated book, so you can trade, write a strategy in TypeScript, backtest it, and then let it trade a paper portfolio as new candles close. No exchange keys and no real money.
 
----
+**[Try the live demo](https://paper-tau-ten.vercel.app/)**: one click, no sign-up. It opens a portfolio with two weeks of trades and a strategy already running. The account is deleted after 24 hours.
 
-## Why this exists
+![Landing page with a live market board](docs/screenshots/landing.png)
 
-I wanted somewhere to practice trading decisions without risking money, then stayed interested in the systems side: normalizing tick data across venues, keeping cash and positions correct when orders race, and building a UI that keeps up when the book moves every few hundred milliseconds.
+## What it does
 
----
+- **Markets.** Live quotes for every listed pair, 24h movers, sortable tables with sparklines, and a candlestick view per symbol with recent prints and your own fills overlaid.
+- **Portfolios.** Separate paper books, each with its own cash, positions, trade history and marked-to-market equity curve. Market orders fill at the live ask (buys) or bid (sells).
+- **Strategy Lab.** A Monaco editor with typed autocomplete and hover docs for the strategy API, templates to start from, and a validate/dry-run step.
+- **Research.** Backtests on historical candles with fees, reporting return against buy-and-hold, max drawdown, annualised Sharpe, profit factor, win rate and time in market.
+- **Live runs.** Arm a strategy on a portfolio and it trades each closed candle. Come back after a few hours and it replays the bars it missed, in order, before carrying on.
 
-## Snapshot
-
-| | |
+| Portfolio | Backtest |
 |---|---|
-| **What it is** | Paper trading for crypto, using live Gemini / Coinbase market data |
-| **What it isn't** | A broker, a signal product, or a way to place real orders |
-| **Main flow** | Stream prices → size a paper trade → update cash, positions, PnL |
+| ![Portfolio overview](docs/screenshots/portfolio.png) | ![Backtest results](docs/screenshots/research.png) |
+| **Strategy Lab** | **Live strategy run** |
+| ![Strategy editor](docs/screenshots/strategy-lab.png) | ![Live run with fills](docs/screenshots/live-run.png) |
 
----
+## A strategy
 
-## Features
+A strategy is one exported function. It is called once per closed candle and may call `buy` or `sell`:
 
-Organized by the main nav tabs.
+```ts
+export default function strategy(ctx: StrategyContext) {
+  const fast = ctx.indicator.sma(ctx.bars, Number(ctx.params.fastPeriod ?? 10));
+  const slow = ctx.indicator.sma(ctx.bars, Number(ctx.params.slowPeriod ?? 30));
 
-### Home
-Landing page: what Paper is, the watch → trade → build → backtest flow, and links into the main workspaces.
-
-### Markets
-Browse live crypto markets from Gemini or Coinbase.
-- Movers strip (gainers, losers, volume) and tabs for Watchlist, Holdings, Gainers, Losers, Top, and Browse
-- Sortable table with last, bid/ask, 24h % / $ change, volume, and sparklines
-- Live ticker updates: **Gemini** over a backend WebSocket; **Coinbase** via REST polling at your refresh interval
-- Holdings highlighted from the active portfolio
-- Focused symbol view with candlestick charts (TradingView Lightweight Charts) and trade prints
-- On the focused chart, cycle **Fills: Off → Manual → Strategy → Both** to overlay your portfolio buy/sell markers for that symbol
-- From the focused view you can open Trade or **Run strategy** on that market for the active portfolio
-
-### Portfolio
-One or more isolated paper books (cash, positions, and history per portfolio). Sub-tabs:
-
-| Tab | What it does |
-|-----|----------------|
-| **Overview** | Equity, cash, open positions, and a short book summary |
-| **Trade** | Simulated market buys/sells filled at live ask/bid |
-| **Strategies** | Arm one Lab strategy on live candles; status strip, price chart with buy/sell markers, cumulative realized PnL, fills, and run log |
-| **History** | Fill / trade log for the selected portfolio (filter by strategy vs manual) |
-| **Performance** | Equity curve and performance over time |
-| **Settings** | Portfolio options (name, exchange preference, cash deposits / withdrawals / reset) |
-
-### Strategy Lab
-Write TypeScript strategies against a fixed `StrategyContext` API (no imports or `fetch`; only buy/sell, bars, indicators, portfolio, and params).
-- Templates (SMA crossover, RSI mean reversion, blank scaffold) plus your saved drafts
-- Monaco editor with autocomplete and JSDoc hover
-- Properties for symbols, timeframe, params, and risk metadata
-- Validate / dry-run with console output
-- **API Explorer**: searchable docs (toolbar **API**, right-edge tab, or Ctrl/Cmd+Shift+D). Insert Example pastes snippets into the editor
-
-### Research
-Backtest saved Lab strategies on historical candles with the same Strategy API.
-- Pick strategy, symbol, range, and timeframe
-- Results show a **price chart with fill markers**, then the equity curve, stats, and trade list
-- Open from Strategy Lab with a strategy already selected
-- For live runs against a real book, use the portfolio **Strategies** tab
-
-### Live paper runs
-The portfolio Strategies tab arms one strategy per portfolio and evaluates it on closed candles, using the same transactional fill path as manual orders.
-- **Presence-gated**: the backend polls candles only while the tab is open and sending heartbeats, so an idle session makes no exchange calls
-- **Catch-up on return**: closed bars missed while away are replayed in order before live evaluation continues
-- Strategy fills store the **candle/bar time** as `executed_at` (not wall-clock catch-up time), so History and chart markers align to the bar that produced the signal
-- Run state (armed strategy, last processed bar, log, last error) persists across sessions until you stop it
-- The Strategies tab shows a clear presence status, price + markers, cumulative realized PnL, and the run’s fill list; History can filter to strategy fills
-
-### Settings
-Account-wide preferences: preferred exchange, price refresh interval (throttles Gemini WebSocket updates and Coinbase REST polling), equity chart defaults (range, resolution, y-axis), and clock format. Guests keep settings locally; logged-in users sync to the server.
-
-### System
-Backend health check at `/health`: API status plus a PostgreSQL connectivity probe (`database: ok | error`). Handy when debugging local or deployed setups.
-
-### Shared pieces
-- JWT auth (register / login); Strategy Lab, Research, and Portfolio require a session
-- **Try the demo**: one click creates a throwaway account seeded with the strategy templates; it and its data are deleted after 24 hours (`DEMO_TTL_HOURS`)
-- Rate limits on sign-ups, logins, backtests and strategy validation (see `.env.example`)
-- Exchange-agnostic market layer (Gemini REST + WS, Coinbase REST)
-- Concurrent paper fills use SQL transactions with row locks so cash and positions stay consistent
-- Shared `PriceChart` buy/sell markers (Strategies, Research, and Market Focus fills overlay)
-
----
-
-## Architecture
-
-```
-┌─────────────┐   REST + WS (Gemini)  ┌───────────────────┐   REST + WS (Gemini)  ┌────────────┐
-│  React UI   │ ◄────────────────────► │  Express API      │ ◄────────────────────► │ Gemini     │
-│  (Vite)     │   REST poll (Coinbase) │  + stream broker  │        REST only       │ Coinbase   │
-└─────────────┘                        └─────────┬─────────┘                        └────────────┘
-                                                 │
-                                                 ▼
-                                          ┌─────────────┐
-                                          │ PostgreSQL  │
-                                          │ portfolios  │
-                                          │ positions   │
-                                          │ trades      │
-                                          └─────────────┘
+  if (fast > slow && ctx.position.size === 0) {
+    ctx.buy({ fractionOfEquity: 0.25 });
+  } else if (fast < slow && ctx.position.size > 0) {
+    ctx.sell();
+  }
+}
 ```
 
-**Venue boundary.** Gemini and Coinbase adapters implement a shared `Exchange` interface. The rest of the app does not speak venue-specific APIs.
+An order placed on one bar fills at the next bar's open, in backtests and in live catch-up alike, so a strategy never trades on a price it could not have known.
 
-**Concurrent fills.** Paper fills run in SQL transactions with row locks on portfolio cash and positions, so overlapping orders cannot invent money or shares.
+## How it works
 
-**Stream fan-out.** For Gemini, the backend holds one upstream WebSocket and fans ticker/trade updates to subscribed browsers. Upstream subscriptions are reference-counted so idle symbols drop off. Coinbase live quotes are polled over REST from the frontend at the configured refresh interval.
+```
+ Browser (React)                    API (Node, Express)                       Exchanges
+ ───────────────                    ───────────────────                       ─────────
+ Markets, charts  ◄── WebSocket ──  stream broker ◄─── one socket ─────────── Gemini WS
+ Portfolio, Lab   ◄──── REST ─────  routes → services                         Gemini REST
+ Research                           ├─ trading      (row-locked fills)        Coinbase REST
+                                    ├─ live runner  (bar-close scheduler, catch-up fills)
+                                    ├─ research     (backtest engine)
+                                    ├─ strategy sandbox (isolated-vm)
+                                    └─ candle store ──────► PostgreSQL
+```
 
----
+The parts that took the most thought:
+
+**Running untrusted code.** Strategies are user-written TypeScript. They are transpiled with esbuild and run inside an `isolated-vm` isolate: a separate V8 heap capped at 32 MB, a CPU timeout on every call, and no `require`, network or filesystem. A backtest also has a wall-clock budget. The strategy sees a frozen `StrategyContext` and nothing else.
+
+**One runtime for backtest and live.** Backtests and live runs share the sandbox, the indicator library and the order sizing code. Live runs are evaluated by a scheduler outside the request path: shortly after each bar closes it syncs that candle series once for every run on it, then evaluates each run. It runs inside the API process locally and as a separate worker process in production, with a Postgres advisory lock so only one scheduler is ever active. Demo accounts stay presence-gated (they only advance while the Strategies tab sends heartbeats), so abandoned demos make no exchange calls. Whenever a run falls behind, every closed bar since the last one processed is evaluated in order, filled at the next bar's open, and stamped with the bar's time, which keeps the history table and chart markers aligned with the candle that produced each signal.
+
+**Keeping the books right.** Manual orders and strategy fills go through the same path, which takes row locks on the portfolio and position inside a transaction. Two orders racing for the same cash cannot both succeed. A live tick holds a lock on its run row, so the scheduler, a second scheduler during a deploy, or a legacy heartbeat never fill the same bar twice; if any fill in a tick fails, the whole tick rolls back and the error is recorded on the run.
+
+**Market data.** The backend holds one upstream Gemini WebSocket and fans updates out to browsers, reference-counting subscriptions so symbols nobody is watching are dropped. Closed candles are written to Postgres once and read from there afterwards; gaps are fetched from the exchange, and Gemini's short history is extended with Coinbase candles for longer backtests.
+
+**A shared contract.** `packages/shared` holds zod schemas for every request and TypeScript types for every response. The backend parses input with the schemas before a service runs, and a compile-time check (`backend/test/types/contract.ts`) fails the build if what the API returns drifts from the shared types.
 
 ## Stack
 
-| Layer | |
-|-------|--|
-| Frontend | React 19, React Router, Vite, TypeScript, CSS Modules, Monaco, Lightweight Charts |
-| Backend | Node.js, Express 5, TypeScript, zod, `ws` |
-| Data | PostgreSQL, versioned SQL migrations |
-| Auth | JWT, bcrypt |
-| Venues | Gemini (REST + WebSocket), Coinbase (REST) |
+| | |
+|---|---|
+| Frontend | React 19, TypeScript, Vite, React Router, CSS Modules, Monaco, Lightweight Charts |
+| Backend | Node 24, Express 5, TypeScript, zod, `ws`, isolated-vm, esbuild |
+| Data | PostgreSQL with versioned SQL migrations |
+| Testing | Node test runner, 110+ unit and integration tests against a real Postgres, Playwright end-to-end tests, GitHub Actions |
+| Deploy | Railway (API, config as code in `.railway/`), Vercel (frontend), Neon (Postgres) |
 
-npm workspaces monorepo: `packages/shared/` + `backend/` + `frontend/`.
+## Tests
 
----
-
-## Layout
-
-```
-paper/
-├── packages/shared/  # API contract: wire types, enums, zod request schemas
-├── backend/          # API, exchange adapters, WS broker, strategies, research, migrations
-├── frontend/         # markets, portfolio, Strategy Lab, Research, charts, settings
-├── package.json
-└── .env.example
-```
-
----
-
-## Run locally
-
-**Needs:** Node.js 24 (`nvm use` reads `.nvmrc`), PostgreSQL
+Unit tests cover the backtest engine (characterised against fixed series), indicator and sizing math, portfolio arithmetic and the sandbox. Integration tests run the HTTP API and services against a throwaway Postgres with a fake exchange, including concurrent fills, live-run catch-up, rate limits and demo seeding. CI runs typecheck, lint, tests, a production build and the end-to-end suite on every push.
 
 ```bash
-createdb paper_trading          # or create the DB named in DATABASE_URL
-cp .env.example .env            # set DATABASE_URL, JWT_SECRET, …
-npm install
-npm run dev                     # API on :3001, UI on :5173
-```
-
-Vite reads env from the repo root (see `frontend/vite.config.ts`). Migrations apply automatically when the backend starts.
-
-`@paper/shared` is compiled to `packages/shared/dist` on `npm install` and by the root `build`, `typecheck` and `test` scripts. After editing it while `npm run dev` is running, rebuild it with `npm run build:shared`. Deploys must build from the repo root (for example `npm ci && npm run build:shared && npm run build -w backend`) so the backend can resolve it.
-
-The strategy sandbox (`isolated-vm`) is a native module built for one Node version: after switching Node, run `npm rebuild isolated-vm`. It also requires Node to run with `--no-node-snapshot`; the `dev`, `start` and test scripts already pass it, so start the backend through them rather than `node dist/index.js` directly.
-
-### Tests and checks
-
-Integration tests need a Postgres database whose name ends in `_test` (the suite truncates every table). By default they use `postgresql://paper:paper@localhost:5433/paper_test`, which `docker compose up -d` provides. To use another server, set `TEST_DATABASE_URL`.
-
-```bash
-docker compose up -d            # throwaway test Postgres on :5433
-npm test                        # backend unit + integration tests
+docker compose up -d     # test Postgres on :5433
+npm test
 npm run lint
 npm run typecheck
 ```
 
-Tests marked `# TODO` are known bugs with a failing test already in place; they don't fail the run. CI (`.github/workflows/ci.yml`) runs typecheck, lint, tests and build on every push and PR.
+The suite truncates every table, so it refuses any database whose name does not end in `_test`. Point it elsewhere with `TEST_DATABASE_URL`.
 
----
+End-to-end tests (`frontend/e2e`, Playwright) drive the real app in Chromium: the landing page and its market board, "Try the demo" landing on a seeded portfolio with positions and a moving equity curve, the seeded backtest's Sharpe and buy-and-hold stats in Research, and the Strategy Lab editor. Playwright starts the backend with `MARKET_DATA=synthetic`, an offline exchange whose prices are a fixed function of time, so runs never touch Gemini or Coinbase and seeding is deterministic. It uses a `paper_e2e` database on the same Postgres, dropped and recreated each run (override with `E2E_DATABASE_URL`; the name must end in `_e2e`).
 
-## Reading the code
+```bash
+docker compose up -d                          # same Postgres on :5433
+npx playwright install chromium -w frontend   # once; or set PLAYWRIGHT_CHANNEL=chrome to use installed Chrome
+npm run test:e2e
+```
 
-Some design choices worth knowing:
+## Running locally
 
-1. **Domain over venue.** Symbols and tickers are normalized in-app; mappers live at the exchange edge.
-2. **Portfolios own state.** Cash, positions, and trades hang off `portfolio_id`, so strategies stay isolated. Live paper runs attach one strategy per portfolio and fill through the same book.
-3. **Paper is still strict.** Fills use bid/ask, validate quantity, and reject insufficient cash or size.
-4. **Quiet streams.** Reference-counted upstream subscriptions keep the wire quiet when nobody is watching.
-5. **One API contract.** Request bodies and queries are parsed with the zod schemas in `@paper/shared/schemas` before any service runs; bad input is a 400 `INVALID_REQUEST` listing each field. Response types live in `@paper/shared`, and a compile-time check (`backend/test/types/contract.ts`) fails the typecheck if what the backend serialises drifts from them. Money stays a plain number on the wire.
-6. **Strategy API sandbox.** Lab strategies talk only to `StrategyContext`. Code is transpiled with esbuild and runs in an `isolated-vm` isolate (separate V8 heap, 32 MB cap, per-call CPU timeout), so it cannot reach Node or the host. Research and live paper runs reuse that same surface.
+Needs Node 24 (`nvm use`) and PostgreSQL.
 
----
+```bash
+createdb paper_trading
+cp .env.example .env     # set DATABASE_URL and JWT_SECRET
+npm install
+npm run dev              # API on :3001, web on :5173
+```
 
-## Status
+Migrations run when the backend starts. A few things worth knowing:
 
-Active personal project. Live data, paper trading, and portfolio tracking work. Strategy Lab and Research cover authoring and backtesting; portfolio Strategies runs live paper (presence + catch-up) with price/fill charts. Market Focus can overlay manual and strategy fills on the symbol chart. Still iterating on UX, exchange coverage, and performance analytics.
+- `@paper/shared` builds on `npm install`. If you change it while `npm run dev` is running, run `npm run build:shared`.
+- `isolated-vm` is a native module tied to the Node version. After switching Node, run `npm rebuild isolated-vm`.
+- Node must start with `--no-node-snapshot` for the sandbox. The `dev`, `start` and test scripts already pass it.
+- Live strategy runs advance on bar close from a scheduler inside the API (`LIVE_RUNNER_MODE=inline`, the default). To run it as its own process like production, set `LIVE_RUNNER_MODE=worker` and start `npm run dev:worker -w backend` next to `npm run dev`.
 
----
+## Layout
 
-*Private. Portfolio / learning project.*
+```
+packages/shared/   request schemas and response types shared by both sides
+backend/           API, exchange adapters, stream broker, sandbox, backtest engine, live runner
+frontend/          React app
+docs/              design notes and screenshots
+```
+
+## Limits
+
+Paper fills assume your order is small enough not to move the market: there is no slippage model or order book depth. Only market orders exist. Live runs are evaluated by polling (every 15 seconds by default) rather than pushed bar-close events, so a fill can land up to about 25 seconds after the bar closes. Demo accounts' runs still only advance while the Strategies tab is open (`LIVE_RUN_PRESENCE_GATE`). Backtests still run inside the request; moving them to the worker is the remaining step of [docs/backend-restructure-plan.md](docs/backend-restructure-plan.md).

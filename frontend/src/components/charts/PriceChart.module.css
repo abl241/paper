@@ -10,7 +10,7 @@
   align-items: center;
   gap: 0.55rem 0.9rem;
   min-height: 1.25rem;
-  color: #64748b;
+  color: var(--ink-muted);
   font-size: 0.8125rem;
 }
 
@@ -18,7 +18,7 @@
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
-  color: #334155;
+  color: var(--ink-2);
   font-weight: 700;
 }
 
@@ -29,7 +29,7 @@
 }
 
 .legendTime {
-  color: #94a3b8;
+  color: var(--ink-faint);
   font-weight: 600;
 }
 
@@ -41,24 +41,24 @@
 }
 
 .markerBuy {
-  color: #15803d;
+  color: var(--up);
 }
 
 .markerSell {
-  color: #b91c1c;
+  color: var(--down);
 }
 
 .legend strong {
-  color: #0f172a;
+  color: var(--ink);
   font-weight: 700;
 }
 
 .up {
-  color: #15803d !important;
+  color: var(--up) !important;
 }
 
 .down {
-  color: #b91c1c !important;
+  color: var(--down) !important;
 }
 
 .chartWrap {
@@ -68,5 +68,5 @@
 
 .empty {
   margin: 0;
-  color: #64748b;
+  color: var(--ink-muted);
 }

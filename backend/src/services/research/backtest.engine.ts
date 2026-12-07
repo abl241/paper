@@ -32,6 +32,32 @@ const MAX_EQUITY_POINTS = 500;
 /** Wall-clock cap for a whole backtest, on top of the sandbox's per-bar limit. */
 const BACKTEST_TIME_BUDGET_MS = 15_000;
 
+const SECONDS_PER_YEAR = 365 * 24 * 60 * 60;
+
+/** Median spacing between bars, in seconds. Robust to the odd missing candle. */
+function barSpacingSec(bars: StrategyBar[]): number {
+  const gaps: number[] = [];
+  for (let i = 1; i < bars.length; i += 1) gaps.push(bars[i].time - bars[i - 1].time);
+  gaps.sort((a, b) => a - b);
+  return gaps[Math.floor(gaps.length / 2)] ?? 0;
+}
+
+/** Annualised Sharpe ratio of per-bar returns, risk-free rate 0. Null when undefined. */
+export function sharpeRatio(equity: number[], barSec: number): number | null {
+  if (equity.length < 3 || barSec <= 0) return null;
+  const returns: number[] = [];
+  for (let i = 1; i < equity.length; i += 1) {
+    if (equity[i - 1] > 0) returns.push(equity[i] / equity[i - 1] - 1);
+  }
+  if (returns.length < 2) return null;
+  const mean = returns.reduce((a, b) => a + b, 0) / returns.length;
+  const variance =
+    returns.reduce((a, r) => a + (r - mean) ** 2, 0) / (returns.length - 1);
+  const sd = Math.sqrt(variance);
+  if (!(sd > 1e-12)) return null;
+  return (mean / sd) * Math.sqrt(SECONDS_PER_YEAR / barSec);
+}
+
 function downsampleEquity(
   points: BacktestEquityPoint[],
 ): BacktestEquityPoint[] {
@@ -70,6 +96,11 @@ export function runBacktest(input: BacktestEngineInput): BacktestEngineResult {
         winRate: 0,
         endingEquity: startingCapital,
         startingCapital,
+        buyHoldReturnPct: 0,
+        sharpeRatio: null,
+        profitFactor: null,
+        exposurePct: 0,
+        feesPaid: 0,
       },
       logs: ["Need at least 2 bars to backtest"],
     };
@@ -97,6 +128,11 @@ export function runBacktest(input: BacktestEngineInput): BacktestEngineResult {
   let maxDrawdownPct = 0;
   let closedWins = 0;
   let closedTrades = 0;
+  let grossProfit = 0;
+  let grossLoss = 0;
+  let feesPaid = 0;
+  let barsInMarket = 0;
+  const equitySeries: number[] = [];
 
   const markEquity = (price: number) =>
     markHoldings(
@@ -134,6 +170,7 @@ export function runBacktest(input: BacktestEngineInput): BacktestEngineResult {
               : 0;
           positionSize = newSize;
           cash -= total;
+          feesPaid += fee;
           trades.push({
             time: new Date(bar.time * 1000).toISOString(),
             side: "buy",
@@ -168,7 +205,13 @@ export function runBacktest(input: BacktestEngineInput): BacktestEngineResult {
             averageCost = 0;
           }
           closedTrades += 1;
-          if (pnl > 0) closedWins += 1;
+          feesPaid += fee;
+          if (pnl > 0) {
+            closedWins += 1;
+            grossProfit += pnl;
+          } else {
+            grossLoss -= pnl;
+          }
           trades.push({
             time: new Date(bar.time * 1000).toISOString(),
             side: "sell",
@@ -231,6 +274,8 @@ export function runBacktest(input: BacktestEngineInput): BacktestEngineResult {
     const dd =
       peakEquity > 0 ? ((peakEquity - marked) / peakEquity) * 100 : 0;
     if (dd > maxDrawdownPct) maxDrawdownPct = dd;
+    if (positionSize > 0) barsInMarket += 1;
+    equitySeries.push(marked);
 
     equityCurve.push({
       t: new Date(bar.time * 1000).toISOString(),
@@ -252,6 +297,8 @@ export function runBacktest(input: BacktestEngineInput): BacktestEngineResult {
     startingCapital > 0
       ? ((endingEquity - startingCapital) / startingCapital) * 100
       : 0;
+  const firstClose = bars[0].close;
+  const lastClose = bars[bars.length - 1].close;
 
   return {
     equityCurve: downsampleEquity(equityCurve),
@@ -263,6 +310,11 @@ export function runBacktest(input: BacktestEngineInput): BacktestEngineResult {
       winRate: closedTrades > 0 ? (closedWins / closedTrades) * 100 : 0,
       endingEquity,
       startingCapital,
+      buyHoldReturnPct: firstClose > 0 ? ((lastClose - firstClose) / firstClose) * 100 : 0,
+      sharpeRatio: sharpeRatio(equitySeries, barSpacingSec(bars)),
+      profitFactor: grossLoss > 0 ? grossProfit / grossLoss : null,
+      exposurePct: (barsInMarket / bars.length) * 100,
+      feesPaid,
     },
     logs,
   };

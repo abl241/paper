@@ -2,6 +2,7 @@ import type { PreferredExchange, StrategyRunStatus, StrategyTimeframe } from "@p
 
 export type {
   StartStrategyRunInput,
+  StrategyRunEvaluation,
   StrategyRunPresence,
   StrategyRunStats,
   StrategyRunStatus,
@@ -25,6 +26,8 @@ export interface StrategyRunRecord {
   logs: string[];
   /** When true, sells only close size this run bought. */
   protectManualPositions: boolean;
+  /** Owner is a throwaway demo account (used for presence gating). */
+  userIsDemo: boolean;
   createdAt: Date;
   updatedAt: Date;
 }

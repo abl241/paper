@@ -547,7 +547,7 @@ export default function MarketsPage() {
         <div>
           <h1 className={styles.title}>Markets</h1>
           <p className={styles.lead}>
-            Scan movers, sort the book, then open Focus for depth.
+            Live quotes across every listed pair. Open a symbol for its chart and recent trades.
           </p>
         </div>
         <div className={styles.headerTools}>

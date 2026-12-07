@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import ProtectedRoute from "./components/ProtectedRoute";
 import Layout from "./components/layout/Layout";
@@ -16,8 +17,10 @@ import PortfolioLayout from "./pages/portfolio/PortfolioLayout";
 import SettingsSection from "./pages/portfolio/SettingsSection";
 import StrategiesSection from "./pages/portfolio/StrategiesSection";
 import TradeSection from "./pages/portfolio/TradeSection";
-import StrategyLabPage from "./pages/strategy-lab/StrategyLabPage";
-import ResearchPage from "./pages/research/ResearchPage";
+
+// The editor (Monaco) and backtest views are heavy; load them on first visit.
+const StrategyLabPage = lazy(() => import("./pages/strategy-lab/StrategyLabPage"));
+const ResearchPage = lazy(() => import("./pages/research/ResearchPage"));
 
 export default function App() {
   return (
@@ -63,7 +66,9 @@ export default function App() {
           path="strategy-lab"
           element={
             <ProtectedRoute>
-              <StrategyLabPage />
+              <Suspense fallback={null}>
+                <StrategyLabPage />
+              </Suspense>
             </ProtectedRoute>
           }
         />
@@ -71,7 +76,9 @@ export default function App() {
           path="research"
           element={
             <ProtectedRoute>
-              <ResearchPage />
+              <Suspense fallback={null}>
+                <ResearchPage />
+              </Suspense>
             </ProtectedRoute>
           }
         />

@@ -10,32 +10,32 @@
 
 .lead {
   margin: 0 0 1.5rem;
-  color: #64748b;
+  color: var(--ink-muted);
 }
 
 .lead code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 0.875em;
-  color: #334155;
+  color: var(--ink-2);
 }
 
 .status {
   margin: 0;
-  color: #64748b;
+  color: var(--ink-muted);
 }
 
 .statusOk {
   margin: 0 0 1rem;
   font-weight: 600;
-  color: #15803d;
+  color: var(--up);
 }
 
 .error {
   padding: 1rem 1.25rem;
-  border: 1px solid #fecaca;
+  border: 1px solid var(--down-border);
   border-radius: 0.5rem;
-  background: #fef2f2;
-  color: #991b1b;
+  background: var(--down-soft);
+  color: var(--down);
 }
 
 .error p {
@@ -44,20 +44,20 @@
 
 .success {
   padding: 1rem 1.25rem;
-  border: 1px solid #bbf7d0;
+  border: 1px solid var(--up-border);
   border-radius: 0.5rem;
-  background: #f0fdf4;
+  background: var(--up-soft);
 }
 
 .response {
   margin: 0;
   padding: 1rem;
   border-radius: 0.375rem;
-  background: #ffffff;
-  border: 1px solid #e2e8f0;
+  background: var(--surface);
+  border: 1px solid var(--border);
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 0.875rem;
   line-height: 1.6;
   overflow-x: auto;
-  color: #0f172a;
+  color: var(--ink);
 }

@@ -201,11 +201,22 @@ export class MarketStreamService {
   }
 }
 
+/** Upstream that never connects, for `MARKET_DATA=synthetic`: clients get REST quotes only. */
+class OfflineWsClient extends GeminiWsClient {
+  override connect(): void {}
+  override subscribe(): void {}
+  override unsubscribe(): void {}
+  override close(): void {}
+}
+
 let marketStreamService: MarketStreamService | undefined;
 
 export function getMarketStreamService(): MarketStreamService {
   if (!marketStreamService) {
-    const geminiWs = new GeminiWsClient({ url: config.geminiWsUrl });
+    const geminiWs =
+      config.marketData === "synthetic"
+        ? new OfflineWsClient({ url: config.geminiWsUrl })
+        : new GeminiWsClient({ url: config.geminiWsUrl });
     marketStreamService = new MarketStreamService(geminiWs);
   }
 

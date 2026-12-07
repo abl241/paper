@@ -14,7 +14,7 @@
 
 .title {
   margin: 0;
-  font-size: 1.75rem;
+  font-size: 1.5rem;
 }
 
 .subtitle {
@@ -25,10 +25,7 @@
 
 .link {
   color: var(--accent);
-  font-family: var(--font-mono);
   font-size: 0.8125rem;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
 }
 
 .panel {
@@ -41,8 +38,6 @@
 .panelTitle {
   margin: 0 0 var(--space-3);
   font-size: 0.95rem;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 .formRow {
@@ -81,10 +76,7 @@
   border-radius: var(--radius-sm);
   background: var(--accent);
   color: #fff;
-  font-family: var(--font-mono);
   font-size: 0.75rem;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
   cursor: pointer;
 }
 
@@ -99,15 +91,38 @@
 
 .stats {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
-  gap: var(--space-3);
+  grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
   margin-bottom: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+/* Hairlines on the right and bottom of every cell; the container clips the outer ones. */
+.stat {
+  margin: 0 -1px -1px 0;
+  padding: 0.75rem 0.9rem;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+
+.stat strong {
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+
+.statUp {
+  color: var(--up);
+}
+
+.statDown {
+  color: var(--down);
 }
 
 .statLabel {
   display: block;
   margin-bottom: 0.2rem;
-  font-family: var(--font-mono);
   font-size: 0.7rem;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -135,10 +150,7 @@
 
 .chartLabel {
   margin: 0;
-  font-family: var(--font-mono);
   font-size: 0.7rem;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
   color: var(--ink-faint);
 }
 
@@ -171,7 +183,6 @@
 }
 
 .table th {
-  font-family: var(--font-mono);
   font-size: 0.7rem;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -180,15 +191,11 @@
 
 .buy {
   color: var(--success);
-  text-transform: uppercase;
-  font-family: var(--font-mono);
   font-size: 0.75rem;
 }
 
 .sell {
   color: var(--danger);
-  text-transform: uppercase;
-  font-family: var(--font-mono);
   font-size: 0.75rem;
 }
 
@@ -232,7 +239,6 @@
 }
 
 .historyMeta {
-  font-family: var(--font-mono);
   font-size: 0.7rem;
   color: var(--ink-muted);
 }

@@ -54,7 +54,7 @@ export default function MiniLineChart({ symbol }: MiniLineChartProps) {
     });
 
     const series = chart.addSeries(LineSeries, {
-      color: "#1d4ed8",
+      color: "#2b59c3",
       lineWidth: 2,
       crosshairMarkerVisible: false,
       lastValueVisible: false,
@@ -102,7 +102,7 @@ export default function MiniLineChart({ symbol }: MiniLineChartProps) {
         const first = points[0].value;
         const last = points[points.length - 1].value;
         seriesRef.current.applyOptions({
-          color: last >= first ? "#15803d" : "#b91c1c",
+          color: last >= first ? "#067a4b" : "#c2312b",
         });
         seriesRef.current.setData(points);
         chartRef.current.timeScale().fitContent();

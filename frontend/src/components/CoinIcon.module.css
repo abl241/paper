@@ -2,7 +2,7 @@
   display: block;
   border-radius: 999px;
   object-fit: cover;
-  background: #f8fafc;
+  background: var(--surface-subtle);
   flex-shrink: 0;
 }
 
@@ -11,8 +11,8 @@
   align-items: center;
   justify-content: center;
   border-radius: 999px;
-  background: #eff6ff;
-  color: #1d4ed8;
+  background: var(--accent-soft);
+  color: var(--accent);
   font-weight: 800;
   letter-spacing: 0.02em;
   flex-shrink: 0;
@@ -61,8 +61,8 @@
 .pairFallback {
   position: absolute;
   border-radius: 999px;
-  border: 2px solid #ffffff;
-  background: #f8fafc;
+  border: 2px solid #fff;
+  background: var(--surface-subtle);
   box-sizing: border-box;
 }
 
@@ -74,7 +74,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: #1d4ed8;
+  color: var(--accent);
   font-weight: 800;
   letter-spacing: 0.02em;
 }

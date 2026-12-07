@@ -152,10 +152,7 @@
 .apiEdgeTabCollapsed span {
   writing-mode: vertical-rl;
   transform: rotate(180deg);
-  font-family: var(--font-mono);
   font-size: 0.65rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
 }
 
 .apiEdgeChevron {
@@ -176,8 +173,6 @@
 .panelHeader h2 {
   margin: 0;
   font-size: 0.95rem;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 .search {
@@ -192,7 +187,6 @@
 
 .sectionLabel {
   padding: var(--space-3) var(--space-3) var(--space-1);
-  font-family: var(--font-mono);
   font-size: 0.7rem;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -242,7 +236,6 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 0.35rem;
-  font-family: var(--font-mono);
   font-size: 0.7rem;
   color: var(--ink-muted);
 }
@@ -310,10 +303,7 @@
 
 .fieldset legend {
   padding: 0 0.35rem;
-  font-family: var(--font-mono);
   font-size: 0.7rem;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
   color: var(--ink-faint);
 }
 
@@ -339,8 +329,8 @@
   flex: 1;
   overflow: auto;
   padding: var(--space-3);
-  background: #121820;
-  color: #d7dee8;
+  background: var(--ink);
+  color: var(--border);
   font-family: var(--font-mono);
   font-size: 0.75rem;
 }
@@ -367,19 +357,19 @@
 }
 
 .level_error {
-  color: #f0a0a0;
+  color: var(--down-border);
 }
 
 .level_warning {
-  color: #e6c98a;
+  color: var(--warning-soft);
 }
 
 .level_info {
-  color: #9ec3e6;
+  color: var(--accent-border);
 }
 
 .level_log {
-  color: #c5d0db;
+  color: var(--border-strong);
 }
 
 .button {
@@ -388,10 +378,7 @@
   border-radius: var(--radius-sm);
   background: var(--sheet);
   color: var(--ink);
-  font-family: var(--font-mono);
   font-size: 0.75rem;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
   cursor: pointer;
 }
 
@@ -439,10 +426,7 @@
   align-items: center;
   padding: 0.1rem 0.4rem;
   border-radius: var(--radius-sm);
-  font-family: var(--font-mono);
   font-size: 0.65rem;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 .badgeValid {

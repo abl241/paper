@@ -76,10 +76,6 @@ export default function OverviewSection() {
 
   return (
     <>
-      <p className={styles.lead}>
-        Positions, cash, and allocation for this paper book.
-      </p>
-
       <div className={styles.summaryGrid}>
         <article className={styles.summaryCard}>
           <h2>Equity</h2>

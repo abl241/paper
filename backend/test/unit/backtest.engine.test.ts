@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, describe, it } from "node:test";
-import { runBacktest } from "../../src/services/research/backtest.engine.js";
+import { runBacktest, sharpeRatio } from "../../src/services/research/backtest.engine.js";
 import {
   compileStrategy,
   type SandboxedStrategy,
@@ -146,5 +146,50 @@ describe("runBacktest (characterisation)", () => {
 
     assert.equal(result.trades.length, 0);
     assert.ok(result.logs.includes("buy skipped — insufficient cash"));
+  });
+});
+
+describe("backtest metrics", () => {
+  it("benchmarks against buying and holding over the same bars", () => {
+    const bars = waveBars(200);
+    const result = runBacktest({
+      strategy: compile(SMA_CROSS_SOURCE),
+      params: { fastPeriod: 5, slowPeriod: 15 },
+      bars,
+      symbol: "BTC-USD",
+      startingCapital: 10_000,
+      feeBps: 10,
+    });
+    const expected = ((bars[199].close - bars[0].close) / bars[0].close) * 100;
+    assertClose(result.stats.buyHoldReturnPct ?? NaN, expected, "buyHoldReturnPct");
+    assert.ok((result.stats.exposurePct ?? 0) > 0 && (result.stats.exposurePct ?? 0) < 100);
+    assert.ok((result.stats.feesPaid ?? 0) > 0);
+    // 80% win rate with positive return: profit outweighs loss.
+    assert.ok((result.stats.profitFactor ?? 0) > 1);
+    assert.ok((result.stats.sharpeRatio ?? 0) > 0);
+  });
+
+  it("a strategy that never trades has no exposure, fees or Sharpe", () => {
+    const result = runBacktest({
+      strategy: compile("export default function strategy(ctx: StrategyContext) {}"),
+      params: {},
+      bars: waveBars(50),
+      symbol: "BTC-USD",
+      startingCapital: 10_000,
+      feeBps: 10,
+    });
+    assert.equal(result.stats.exposurePct, 0);
+    assert.equal(result.stats.feesPaid, 0);
+    assert.equal(result.stats.profitFactor, null);
+    assert.equal(result.stats.sharpeRatio, null);
+  });
+
+  it("annualises Sharpe by bar spacing", () => {
+    const equity = [100, 101, 100.5, 102, 101.5, 103];
+    const hourly = sharpeRatio(equity, 3600);
+    const daily = sharpeRatio(equity, 86_400);
+    assert.ok(hourly !== null && daily !== null);
+    assertClose(hourly / daily, Math.sqrt(24), "hourly vs daily scale");
+    assert.equal(sharpeRatio([100, 100, 100], 3600), null);
   });
 });

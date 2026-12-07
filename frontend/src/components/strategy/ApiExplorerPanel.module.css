@@ -27,8 +27,6 @@
 .headerTitle h2 {
   margin: 0;
   font-size: 0.95rem;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 .hint {
@@ -257,8 +255,6 @@
   color: #fff;
   font-family: var(--font-mono);
   font-size: 0.65rem;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
   cursor: pointer;
 }
 

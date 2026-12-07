@@ -281,32 +281,33 @@ export default function EquityCurveChart({
       autoSize: true,
       layout: {
         background: { type: ColorType.Solid, color: "#ffffff" },
-        textColor: "#64748b",
+        textColor: "#667085",
+        fontFamily: "Inter, system-ui, sans-serif",
         fontSize: 12,
         attributionLogo: false,
       },
       grid: {
-        vertLines: { color: "#f1f5f9" },
-        horzLines: { color: "#e2e8f0" },
+        vertLines: { color: "#f2f4f7" },
+        horzLines: { color: "#eef0f3" },
       },
       rightPriceScale: {
-        borderColor: "#e2e8f0",
+        borderColor: "#eef0f3",
         scaleMargins: { top: 0.08, bottom: 0.06 },
       },
       timeScale: {
-        borderColor: "#e2e8f0",
+        borderColor: "#eef0f3",
         timeVisible: true,
         secondsVisible: false,
       },
       crosshair: {
         mode: CrosshairMode.Normal,
         horzLine: {
-          color: "#94a3b8",
-          labelBackgroundColor: "#334155",
+          color: "#98a2b3",
+          labelBackgroundColor: "#344054",
         },
         vertLine: {
-          color: "#94a3b8",
-          labelBackgroundColor: "#334155",
+          color: "#98a2b3",
+          labelBackgroundColor: "#344054",
         },
       },
       localization: {
@@ -318,13 +319,13 @@ export default function EquityCurveChart({
     });
 
     const series = chart.addSeries(LineSeries, {
-      color: "#15803d",
+      color: "#067a4b",
       lineWidth: 2,
       crosshairMarkerVisible: true,
       crosshairMarkerRadius: 4,
       lastValueVisible: true,
       priceLineVisible: true,
-      priceLineColor: "#cbd5e1",
+      priceLineColor: "#d0d5dd",
       priceLineWidth: 1,
       priceFormat: {
         type: "custom",
@@ -398,7 +399,7 @@ export default function EquityCurveChart({
 
     const positive = (stats?.change ?? 0) >= 0;
     series.applyOptions({
-      color: positive ? "#15803d" : "#b91c1c",
+      color: positive ? "#067a4b" : "#c2312b",
       autoscaleInfoProvider: makeAutoscaleProvider(yAxisMode),
     });
 
@@ -429,7 +430,7 @@ export default function EquityCurveChart({
                 className={styles.legendSwatch}
                 style={{
                   background:
-                    (stats?.change ?? 0) >= 0 ? "#15803d" : "#b91c1c",
+                    (stats?.change ?? 0) >= 0 ? "#067a4b" : "#c2312b",
                 }}
               />
               Portfolio value

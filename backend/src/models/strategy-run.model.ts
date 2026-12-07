@@ -22,6 +22,7 @@ interface StrategyRunRow {
   last_error: string | null;
   logs: string[] | string;
   protect_manual_positions: boolean;
+  user_is_demo: boolean | null;
   created_at: Date;
   updated_at: Date;
 }
@@ -54,6 +55,7 @@ export function mapStrategyRun(row: StrategyRunRow): StrategyRunRecord {
     lastError: row.last_error,
     logs: parseLogs(row.logs),
     protectManualPositions: row.protect_manual_positions !== false,
+    userIsDemo: row.user_is_demo === true,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -61,7 +63,8 @@ export function mapStrategyRun(row: StrategyRunRow): StrategyRunRecord {
 
 const RUN_SELECT = `id, user_id, portfolio_id, strategy_id, strategy_name, symbol,
   timeframe, exchange, status, last_processed_bar_time, last_heartbeat_at,
-  last_error, logs, protect_manual_positions, created_at, updated_at`;
+  last_error, logs, protect_manual_positions, created_at, updated_at,
+  (SELECT u.is_demo FROM users u WHERE u.id = strategy_runs.user_id) AS user_is_demo`;
 
 export async function findRunningStrategyRun(
   portfolioId: string,
@@ -76,6 +79,19 @@ export async function findRunningStrategyRun(
     [portfolioId, userId],
   );
   return result.rows[0] ? mapStrategyRun(result.rows[0]) : null;
+}
+
+/** Every running run, oldest first: the scheduler's work list. */
+export async function findAllRunningStrategyRuns(
+  db: Queryable = pool,
+): Promise<StrategyRunRecord[]> {
+  const result = await db.query<StrategyRunRow>(
+    `SELECT ${RUN_SELECT}
+     FROM strategy_runs
+     WHERE status = 'running'
+     ORDER BY created_at ASC`,
+  );
+  return result.rows.map(mapStrategyRun);
 }
 
 /** Lock a run row for the rest of the transaction (serialises ticks for that run). */
