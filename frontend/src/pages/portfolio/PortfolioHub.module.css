@@ -946,3 +946,37 @@
     flex-direction: column;
   }
 }
+
+/* Performance: small context line under a summary card value. */
+.summaryCard .cardNote {
+  margin-top: 0.3rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--ink-muted);
+}
+
+.groupTitle {
+  margin: 0 0 0.6rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.tripBadge {
+  margin-left: 0.4rem;
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  background: var(--accent-soft, #eef3fc);
+  color: var(--accent, #2b59c3);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  vertical-align: 1px;
+}
+
+.journalHint {
+  margin-bottom: 0.85rem;
+}
+
+.journalTable td {
+  white-space: nowrap;
+}

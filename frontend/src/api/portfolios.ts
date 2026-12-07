@@ -2,6 +2,7 @@ import { apiClient } from "./client";
 import type {
   ApiResponse,
   PerformanceStats,
+  RoundTrip,
   PortfolioDetail,
   PortfolioListItem,
   PreferredExchange,
@@ -114,6 +115,13 @@ export async function getPortfolioPerformance(
 ): Promise<PerformanceStats> {
   const { data } = await apiClient.get<ApiResponse<PerformanceStats>>(
     `/portfolios/${encodeURIComponent(portfolioId)}/performance`,
+  );
+  return data.data;
+}
+
+export async function getPortfolioJournal(portfolioId: string): Promise<RoundTrip[]> {
+  const { data } = await apiClient.get<ApiResponse<RoundTrip[]>>(
+    `/portfolios/${encodeURIComponent(portfolioId)}/journal`,
   );
   return data.data;
 }

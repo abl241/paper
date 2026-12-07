@@ -7,6 +7,7 @@ import {
   executeBuy,
   executeSell,
   getPortfolioDetail,
+  getPortfolioJournal,
   getPortfolioPerformance,
   getPortfolioTrades,
   getStrategyRun,
@@ -34,6 +35,7 @@ router.post("/:id/reset", resetPortfolio);
 router.post("/:id/funds", adjustFunds);
 router.get("/:id/trades", getPortfolioTrades);
 router.get("/:id/performance", getPortfolioPerformance);
+router.get("/:id/journal", getPortfolioJournal);
 router.post("/:id/trading/buy", executeBuy);
 router.post("/:id/trading/sell", executeSell);
 router.get("/:id/orders", listOrders);

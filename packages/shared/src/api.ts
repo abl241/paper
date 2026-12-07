@@ -198,6 +198,58 @@ export interface EquityPoint {
   t: string;
   equity: number;
   kind: "cash_path" | "marked";
+  /** Benchmark buy-and-hold value at t, scaled to starting cash. */
+  benchmark?: number;
+}
+
+/** Risk numbers computed from the marked equity curve. */
+export interface RiskStats {
+  /** Annualised, risk-free rate 0. Null until there are enough samples. */
+  sharpeRatio: number | null;
+  /** Like Sharpe, but only downside volatility counts. */
+  sortinoRatio: number | null;
+  /** Annualised standard deviation of returns, in percent. */
+  volatilityPct: number | null;
+  /** Worst peak-to-trough fall, in percent (0 or negative). */
+  maxDrawdownPct: number;
+  /** Fall from the highest equity so far to now, in percent (0 or negative). */
+  currentDrawdownPct: number;
+  /** Symbol held in the benchmark, e.g. BTC-USD. */
+  benchmarkSymbol: string;
+  /** Return from holding the benchmark since the portfolio opened. */
+  benchmarkReturnPct: number | null;
+  /** Sample spacing the ratios were annualised from. */
+  sampleInterval: "1h" | "1d";
+}
+
+export type RoundTripSource = "manual" | "strategy" | "mixed";
+
+/**
+ * One position from the first buy to the sell that brings it back to zero.
+ * Partial sells along the way are part of the same round trip.
+ */
+export interface RoundTrip {
+  id: string;
+  symbol: string;
+  status: "open" | "closed";
+  source: RoundTripSource;
+  /** Strategies that traded inside this round trip. */
+  strategyNames: string[];
+  openedAt: string;
+  closedAt: string | null;
+  /** Seconds from first buy to closing sell, or to now while open. */
+  holdingSeconds: number;
+  quantityBought: number;
+  quantitySold: number;
+  /** Quantity still held (open round trips only). */
+  quantityOpen: number;
+  avgEntryPrice: number;
+  avgExitPrice: number | null;
+  costBasis: number;
+  realizedPnL: number;
+  /** realizedPnL over the cost of the quantity sold, in percent. */
+  returnPct: number | null;
+  fillCount: number;
 }
 
 export interface PerformanceStats {
@@ -206,13 +258,22 @@ export interface PerformanceStats {
   totalReturnPct: number;
   totalRealizedPnL: number;
   totalUnrealizedPnL: number;
+  /** Win/loss figures below count closed round trips, not individual fills. */
   winRate: number | null;
   avgWin: number | null;
   avgLoss: number | null;
   bestTrade: number | null;
   worstTrade: number | null;
+  /** Gross profit over gross loss of closed round trips; null when nothing lost. */
+  profitFactor: number | null;
+  /** Average realized P&L per closed round trip. */
+  expectancy: number | null;
+  avgHoldingSeconds: number | null;
+  /** Fills. */
   tradeCount: number;
+  /** Closed round trips. */
   closedTradeCount: number;
+  risk: RiskStats;
   equityCurve: EquityPoint[];
 }
 
