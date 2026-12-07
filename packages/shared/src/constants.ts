@@ -48,6 +48,19 @@ export type BacktestRange = (typeof BACKTEST_RANGES)[number];
 export const TRADE_SIDES = ["buy", "sell"] as const;
 export type TradeSide = (typeof TRADE_SIDES)[number];
 
+export const ORDER_STATUSES = ["open", "filled", "cancelled", "rejected"] as const;
+export type OrderStatus = (typeof ORDER_STATUSES)[number];
+
+/**
+ * How market orders are priced. "quote": top of book (live bid/ask). "book": walk the
+ * venue's order book depth so large orders pay for the levels they consume.
+ */
+export const SLIPPAGE_MODELS = ["quote", "book"] as const;
+export type SlippageModel = (typeof SLIPPAGE_MODELS)[number];
+
+/** Open limit orders a portfolio may hold at once. */
+export const MAX_OPEN_ORDERS = 50;
+
 export const TRADE_SOURCE_FILTERS = ["all", "strategy", "manual"] as const;
 export type TradeSourceFilter = (typeof TRADE_SOURCE_FILTERS)[number];
 

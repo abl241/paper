@@ -11,7 +11,7 @@ Prices stream from Gemini and Coinbase. Orders fill at the real bid and ask agai
 ## What it does
 
 - **Markets.** Live quotes for every listed pair, 24h movers, sortable tables with sparklines, and a candlestick view per symbol with recent prints and your own fills overlaid.
-- **Portfolios.** Separate paper books, each with its own cash, positions, trade history and marked-to-market equity curve. Market orders fill at the live ask (buys) or bid (sells).
+- **Portfolios.** Separate paper books, each with its own cash, positions, trade history and marked-to-market equity curve. Market orders fill at the live ask (buys) or bid (sells), or, with slippage on, walk the venue's order book and pay the volume-weighted price of the levels they consume. Limit orders rest until the live quote crosses them and fill at their limit; they can be cancelled while open.
 - **Strategy Lab.** A Monaco editor with typed autocomplete and hover docs for the strategy API, templates to start from, and a validate/dry-run step.
 - **Research.** Backtests on historical candles with fees, reporting return against buy-and-hold, max drawdown, annualised Sharpe, profit factor, win rate and time in market.
 - **Live runs.** Arm a strategy on a portfolio and it trades each closed candle. Come back after a few hours and it replays the bars it missed, in order, before carrying on.
@@ -40,6 +40,8 @@ export default function strategy(ctx: StrategyContext) {
 ```
 
 An order placed on one bar fills at the next bar's open, in backtests and in live catch-up alike, so a strategy never trades on a price it could not have known.
+
+Add `limitPrice` to rest a limit order instead, e.g. `ctx.buy({ fractionOfCash: 0.25, limitPrice: 60_000 })`. It stays open across bars until price reaches it; `ctx.openOrders` lists the strategy's resting orders and `ctx.cancelOrders()` pulls them.
 
 ## How it works
 
@@ -127,4 +129,4 @@ docs/              design notes and screenshots
 
 ## Limits
 
-Paper fills assume your order is small enough not to move the market: there is no slippage model or order book depth. Only market orders exist. Live runs are evaluated by polling (every 15 seconds by default) rather than pushed bar-close events, so a fill can land up to about 25 seconds after the bar closes. Demo accounts' runs still only advance while the Strategies tab is open (`LIVE_RUN_PRESENCE_GATE`). Backtests still run inside the request; moving them to the worker is the remaining step of [docs/backend-restructure-plan.md](docs/backend-restructure-plan.md).
+Slippage is opt-in per portfolio and only as deep as the book snapshot the venue returns: a market order larger than that depth is refused rather than filled at an invented price, and the book is read once, so the order's own impact on later quotes is not modelled. Limit orders fill whole or not at all (no partial fills), at their limit even when the quote gapped through, and only when a poll sees the quote cross: the matcher checks every 5 seconds while open orders exist, so a brief touch between polls can be missed. Cash and position size are not reserved while an order rests; placement refuses orders that the free balance after other open orders can't cover, and a crossed order whose cash or size has gone by then is rejected. In backtests a limit fills on the first later bar whose range reaches it; live strategy runs place limits only from the newest bar, not while replaying missed bars. Live runs advance while a browser has the portfolio's Strategies tab open; moving them to a background worker is planned in [docs/backend-restructure-plan.md](docs/backend-restructure-plan.md).

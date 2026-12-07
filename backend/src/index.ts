@@ -6,6 +6,7 @@ import { logger } from "./utils/logger.js";
 import { authService } from "./services/auth/auth.service.js";
 import { candleService } from "./services/market/candle.service.js";
 import { liveRunnerService } from "./services/strategy/liveRunner.service.js";
+import { orderMatcher } from "./services/trading/orderMatcher.js";
 import { runMigrations } from "./db/migrate.js";
 import { LiveRunScheduler } from "./worker/liveRunScheduler.js";
 import {
@@ -24,6 +25,8 @@ async function start(): Promise<void> {
   await authService.deleteExpiredDemoAccounts();
   // Candle retention: at most once a day, here and after candle syncs (same reason, no timer).
   await candleService.pruneIfDue();
+  // Polls quotes only while resting limit orders exist.
+  await orderMatcher.start();
 
   const app = createApp();
   const server = createServer(app);
@@ -43,7 +46,7 @@ async function start(): Promise<void> {
     logger.info("backend", `received ${signal}, shutting down`);
     await shutdownWebSocketServer(wss);
     server.close();
-    await scheduler?.stop();
+    orderMatcher.stop();
     liveRunnerService.disposeStrategies();
     await closePool();
     process.exit(0);

@@ -15,9 +15,11 @@ import {
   EQUITY_Y_AXIS_OPTIONS,
   EXCHANGE_OPTIONS,
   MAX_FEE_BPS,
+  ORDER_STATUSES,
   PASSWORD_MIN_LENGTH,
   PORTFOLIO_NAME_MAX_LENGTH,
   PRICE_REFRESH_OPTIONS,
+  SLIPPAGE_MODELS,
   STRATEGY_NAME_MAX_LENGTH,
   STRATEGY_SOURCE_MAX_LENGTH,
   STRATEGY_TIMEFRAMES,
@@ -130,6 +132,7 @@ export type CreatePortfolioInput = z.infer<typeof createPortfolioSchema>;
 export const updatePortfolioSchema = z.object({
   name: portfolioName.optional(),
   exchange: exchange.nullable().optional(),
+  slippageModel: z.enum(SLIPPAGE_MODELS).optional(),
 });
 export type UpdatePortfolioInput = z.infer<typeof updatePortfolioSchema>;
 
@@ -145,6 +148,20 @@ export const orderSchema = z.object({
   quantity: positiveNumber,
 });
 export type OrderInput = z.infer<typeof orderSchema>;
+
+export const limitOrderSchema = z.object({
+  symbol,
+  side: z.enum(TRADE_SIDES),
+  quantity: positiveNumber,
+  limitPrice: positiveNumber,
+});
+export type LimitOrderInput = z.infer<typeof limitOrderSchema>;
+
+export const ordersQuerySchema = z.object({
+  status: z.enum(ORDER_STATUSES).optional(),
+  symbol: symbol.optional(),
+});
+export type OrdersQuery = z.infer<typeof ordersQuerySchema>;
 
 export const tradesQuerySchema = z.object({
   symbol: symbol.optional(),

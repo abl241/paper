@@ -2,8 +2,10 @@ import type { Request, Response } from "express";
 import {
   createPortfolioSchema,
   fundsSchema,
+  limitOrderSchema,
   listPortfoliosQuerySchema,
   orderSchema,
+  ordersQuerySchema,
   startStrategyRunSchema,
   tradesQuerySchema,
   updatePortfolioSchema,
@@ -138,6 +140,33 @@ export async function heartbeatStrategyRun(req: Request, res: Response): Promise
   const data = await liveRunnerService.heartbeat(
     requireUserId(req),
     getRouteParam(req, "id"),
+  );
+  res.status(200).json({ data });
+}
+
+export async function listOrders(req: Request, res: Response): Promise<void> {
+  const data = await tradingService.listOrders(
+    requireUserId(req),
+    getRouteParam(req, "id"),
+    parseInput(ordersQuerySchema, req.query),
+  );
+  res.status(200).json({ data });
+}
+
+export async function placeLimitOrder(req: Request, res: Response): Promise<void> {
+  const data = await tradingService.placeLimitOrder(
+    requireUserId(req),
+    getRouteParam(req, "id"),
+    parseInput(limitOrderSchema, req.body),
+  );
+  res.status(201).json({ data });
+}
+
+export async function cancelOrder(req: Request, res: Response): Promise<void> {
+  const data = await tradingService.cancelOrder(
+    requireUserId(req),
+    getRouteParam(req, "id"),
+    getRouteParam(req, "orderId"),
   );
   res.status(200).json({ data });
 }

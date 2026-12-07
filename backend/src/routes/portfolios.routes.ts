@@ -2,6 +2,7 @@ import { Router } from "express";
 import {
   adjustFunds,
   archivePortfolio,
+  cancelOrder,
   createPortfolio,
   executeBuy,
   executeSell,
@@ -10,7 +11,9 @@ import {
   getPortfolioTrades,
   getStrategyRun,
   heartbeatStrategyRun,
+  listOrders,
   listPortfolios,
+  placeLimitOrder,
   resetPortfolio,
   startStrategyRun,
   stopStrategyRun,
@@ -33,6 +36,9 @@ router.get("/:id/trades", getPortfolioTrades);
 router.get("/:id/performance", getPortfolioPerformance);
 router.post("/:id/trading/buy", executeBuy);
 router.post("/:id/trading/sell", executeSell);
+router.get("/:id/orders", listOrders);
+router.post("/:id/orders", placeLimitOrder);
+router.post("/:id/orders/:orderId/cancel", cancelOrder);
 router.get("/:id/strategy-run", getStrategyRun);
 router.post("/:id/strategy-run", startStrategyRun);
 router.post("/:id/strategy-run/stop", stopStrategyRun);

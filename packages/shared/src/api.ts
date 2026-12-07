@@ -8,8 +8,10 @@ import type {
   EquityDefaultRange,
   EquityResolution,
   EquityYAxis,
+  OrderStatus,
   PreferredExchange,
   PriceRefreshMs,
+  SlippageModel,
   StrategyTimeframe,
   TradeSide,
 } from "./constants.js";
@@ -131,6 +133,7 @@ export interface PortfolioRecord {
   startingCash: number;
   cashBalance: number;
   exchange: PreferredExchange | null;
+  slippageModel: SlippageModel;
   isDefault: boolean;
   archivedAt: string | null;
   createdAt: string;
@@ -213,9 +216,49 @@ export interface PerformanceStats {
   equityCurve: EquityPoint[];
 }
 
+/** How a market order was priced when the portfolio walks the order book. */
+export interface FillDetail {
+  /** Best bid/ask before the order: what a quote-priced fill would have paid. */
+  referencePrice: number;
+  /** Volume-weighted price across the levels consumed. */
+  averagePrice: number;
+  /** Price of the deepest level touched. */
+  worstPrice: number;
+  levelsConsumed: number;
+  /** Adverse move from referencePrice, in basis points (never negative). */
+  slippageBps: number;
+}
+
 export interface TradeExecutionResult {
   trade: Trade;
   cashBalance: number;
+  /** Present when the fill walked the order book. */
+  fill?: FillDetail;
+}
+
+export interface LimitOrder {
+  id: string;
+  portfolioId: string;
+  symbol: string;
+  side: TradeSide;
+  quantity: number;
+  limitPrice: number;
+  status: OrderStatus;
+  /** Price the order filled at; null until filled. */
+  fillPrice: number | null;
+  tradeId: string | null;
+  /** Why a crossed order could not fill (cash or position gone by then). */
+  rejectReason: string | null;
+  strategyRunId: string | null;
+  createdAt: string;
+  /** When it left the book: filled, cancelled or rejected. */
+  closedAt: string | null;
+}
+
+export interface PlaceLimitOrderResult {
+  order: LimitOrder;
+  /** Set when the order was marketable on arrival and filled at once. */
+  execution: TradeExecutionResult | null;
 }
 
 // --- Watchlist ----------------------------------------------------------
@@ -369,6 +412,8 @@ export interface BacktestTrade {
   quantity: number;
   price: number;
   fee: number;
+  /** Absent on backtests run before limit orders existed (all market). */
+  orderType?: "market" | "limit";
 }
 
 export interface BacktestEquityPoint {

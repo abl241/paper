@@ -2,6 +2,7 @@ import type {
   PortfolioAllocation,
   PortfolioSummary,
   PreferredExchange,
+  SlippageModel,
   TradeSourceFilter,
 } from "@paper/shared";
 
@@ -14,6 +15,7 @@ export type {
   PortfolioListItem,
   PortfolioSummary,
   PreferredExchange,
+  SlippageModel,
   TradeSourceFilter,
   UpdatePortfolioInput,
 } from "@paper/shared";
@@ -25,6 +27,7 @@ export interface PortfolioRecord {
   startingCash: number;
   cashBalance: number;
   exchange: PreferredExchange | null;
+  slippageModel: SlippageModel;
   isDefault: boolean;
   archivedAt: Date | null;
   createdAt: Date;

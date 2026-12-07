@@ -31,6 +31,16 @@ export interface OrderIntent {
   quantity?: number;
   fractionOfEquity?: number;
   fractionOfCash?: number;
+  /** When set, a resting limit order at this price instead of a market order. */
+  limitPrice?: number;
+}
+
+/** A strategy's own resting limit order, as it sees it. */
+export interface StrategyOrderView {
+  id: string;
+  side: "buy" | "sell";
+  quantity: number;
+  limitPrice: number;
 }
 
 export interface StrategyPositionView {
@@ -53,11 +63,15 @@ export interface StrategySnapshot {
   equity: number;
   portfolio: { cash: number; equity: number; positions: StrategyPositionView[] };
   params: StrategyParams;
+  /** This strategy's resting limit orders. */
+  openOrders: StrategyOrderView[];
 }
 
 export interface StrategyEffects {
   buy(intent: OrderIntent): void;
   sell(intent: OrderIntent): void;
+  /** Cancel every resting limit order this strategy placed. */
+  cancelOrders(): void;
   log(message: string): void;
 }
 
@@ -89,9 +103,11 @@ globalThis.__evaluate = function (snap) {
     equity: snap.equity,
     portfolio: snap.portfolio,
     params: snap.params,
+    openOrders: snap.openOrders,
     indicator: __indicators,
     buy(order) { __emit("buy", JSON.stringify(order ?? {})); },
     sell(order) { __emit("sell", JSON.stringify(order ?? {})); },
+    cancelOrders() { __emit("cancel", ""); },
     log(message) { __emit("log", String(message)); },
   };
   __strategy(ctx);
@@ -213,6 +229,10 @@ export class SandboxedStrategy {
       effects.log(payload);
       return;
     }
+    if (kind === "cancel") {
+      effects.cancelOrders();
+      return;
+    }
     const intent = parseIntent(payload);
     if (kind === "buy") effects.buy(intent);
     else if (kind === "sell") effects.sell(intent);
@@ -230,7 +250,7 @@ function parseIntent(payload: string): OrderIntent {
   const source = raw as Record<string, unknown>;
   const intent: OrderIntent = {};
   if (typeof source.symbol === "string") intent.symbol = source.symbol;
-  for (const key of ["quantity", "fractionOfEquity", "fractionOfCash"] as const) {
+  for (const key of ["quantity", "fractionOfEquity", "fractionOfCash", "limitPrice"] as const) {
     if (typeof source[key] === "number") intent[key] = source[key] as number;
   }
   return intent;
