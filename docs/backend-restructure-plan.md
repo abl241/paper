@@ -234,6 +234,22 @@ endpoints are still open. Differences from the plan:
   - a per-user cap on running runs (for example 3);
   - auto-stop a run after N consecutive errors, with the reason written to `last_error`.
 
+**Status (Phase 4b, first PR):** live runs advance on bar close without a browser. 4a's folder move, the
+`worker_heartbeat` row and `/health` reporting, `LISTEN/NOTIFY`, the per-user run cap and auto-stop after N errors
+are still open. Differences from the plan:
+- One package, two entrypoints as planned, but `index.ts` stays the API entrypoint and `worker.ts` sits next to it.
+  `LIVE_RUNNER_MODE` picks where evaluation happens: `inline` (scheduler inside the API; the local default),
+  `worker` (separate process; production), or `heartbeat` (the old in-request path, kept for the characterisation tests).
+- Presence gating (decision 1) is a setting, `LIVE_RUN_PRESENCE_GATE`: `demo` (default; idle demo accounts wait for
+  a browser, everything else is always-on), `all`, or `none`. Heartbeats still record presence in every mode and
+  only evaluate in `heartbeat` mode. The run view gains `evaluation: "background" | "presence"` for the UI copy.
+- The scheduler polls every 15 s instead of 5 s and has no `LISTEN`: a newly started run is first due one bar after
+  arming anyway. Runs whose next bar the exchange hasn't published are re-checked after a minute; failing runs
+  after five minutes (or one bar, if shorter).
+- `runExecutor.process` is `liveRunnerService.advanceRun`, reusing `processNewBars` as is: `FOR UPDATE` (not
+  `SKIP LOCKED`, so a racing heartbeat waits and then sees the bar already processed), and the portfolio is still
+  re-read per bar. The worker never writes `last_heartbeat_at`, so presence keeps meaning "a browser is open".
+
 ### 4c. Backtests as jobs
 - Migration: `backtests.status` gains `queued` and `running`; add `started_at` and `finished_at`.
 - `POST /research/backtests` inserts a `queued` row, sends `NOTIFY`, and returns `202` with the id.

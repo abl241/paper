@@ -3,6 +3,7 @@ export type {
   PreferredExchange,
   StartStrategyRunInput,
   StrategyRunView as StrategyRun,
+  StrategyRunEvaluation,
   StrategyRunPresence,
   StrategyRunStats,
   StrategyRunStatus,

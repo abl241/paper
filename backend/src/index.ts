@@ -7,6 +7,7 @@ import { authService } from "./services/auth/auth.service.js";
 import { candleService } from "./services/market/candle.service.js";
 import { liveRunnerService } from "./services/strategy/liveRunner.service.js";
 import { runMigrations } from "./db/migrate.js";
+import { LiveRunScheduler } from "./worker/liveRunScheduler.js";
 import {
   attachWebSocketServer,
   shutdownWebSocketServer,
@@ -32,10 +33,17 @@ async function start(): Promise<void> {
     logger.info("backend", "listening", { port: config.port, env: config.nodeEnv });
   });
 
+  // "inline": evaluate live runs on bar close inside this process. "worker" leaves that to
+  // `worker.ts`; "heartbeat" evaluates only inside heartbeat requests.
+  const scheduler =
+    config.liveRunner.mode === "inline" ? new LiveRunScheduler() : null;
+  await scheduler?.start();
+
   const shutdown = async (signal: string) => {
     logger.info("backend", `received ${signal}, shutting down`);
     await shutdownWebSocketServer(wss);
     server.close();
+    await scheduler?.stop();
     liveRunnerService.disposeStrategies();
     await closePool();
     process.exit(0);
