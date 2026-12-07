@@ -27,6 +27,12 @@
     "typescript-eslint": "^8.72.0"
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": "24.x"
+  },
+  "allowScripts": {
+    "isolated-vm@7.0.2": true,
+    "bcrypt@5.1.1": true,
+    "esbuild@0.25.12": true,
+    "esbuild@0.28.1": true
   }
 }

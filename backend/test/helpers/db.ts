@@ -1,6 +1,7 @@
 import { after, before, beforeEach } from "node:test";
 import { closePool, pool } from "../../src/config/database.js";
 import { runMigrations } from "../../src/db/migrate.js";
+import { liveRunnerService } from "../../src/services/strategy/liveRunner.service.js";
 
 /** Migrate once per file, wipe all rows before each test, close the pool at the end. */
 export function useTestDatabase(): void {
@@ -14,6 +15,7 @@ export function useTestDatabase(): void {
   });
 
   after(async () => {
+    liveRunnerService.disposeStrategies();
     await closePool();
   });
 }

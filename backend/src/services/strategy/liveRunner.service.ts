@@ -209,10 +209,22 @@ class StrategyCache {
     }
     return compiled.strategy;
   }
+
+  clear(): void {
+    for (const entry of this.entries.values()) {
+      entry.strategy.dispose();
+    }
+    this.entries.clear();
+  }
 }
 
 export class LiveRunnerService {
   private readonly strategies = new StrategyCache();
+
+  /** Free every cached isolate. Call on shutdown: Node 22+ aborts if a live isolate outlasts it. */
+  disposeStrategies(): void {
+    this.strategies.clear();
+  }
 
   async getActive(
     userId: string,

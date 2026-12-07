@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { after, describe, it } from "node:test";
 import { runBacktest } from "../../src/services/research/backtest.engine.js";
-import { compileStrategy, type StrategyBar } from "../../src/services/strategy/runtime.js";
+import {
+  compileStrategy,
+  type SandboxedStrategy,
+  type StrategyBar,
+} from "../../src/services/strategy/runtime.js";
 import {
   RSI_MEAN_REVERSION_SOURCE,
   SMA_CROSS_SOURCE,
@@ -27,10 +31,15 @@ function waveBars(count: number): StrategyBar[] {
   return bars;
 }
 
+const compiled: SandboxedStrategy[] = [];
+// Node 22+ aborts at exit if an isolate is still alive.
+after(() => compiled.forEach((strategy) => strategy.dispose()));
+
 function compile(source: string) {
-  const compiled = compileStrategy(source);
-  assert.ok(compiled.ok, "template should compile");
-  return compiled.strategy;
+  const result = compileStrategy(source);
+  assert.ok(result.ok, "template should compile");
+  compiled.push(result.strategy);
+  return result.strategy;
 }
 
 function assertClose(actual: number, expected: number, message?: string): void {
