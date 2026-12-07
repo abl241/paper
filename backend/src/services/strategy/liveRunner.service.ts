@@ -1,6 +1,11 @@
 import type { PoolClient } from "pg";
 import { withTransaction } from "../../config/database.js";
 import {
+  config,
+  type LiveRunPresenceGate,
+  type LiveRunnerMode,
+} from "../../config/index.js";
+import {
   findLatestStrategyRun,
   findRunningStrategyRun,
   findStrategyRunForUpdate,
@@ -23,6 +28,7 @@ import type { PreferredExchange } from "../../types/settings.js";
 import type { StrategyRecord } from "../../types/strategy.js";
 import type {
   StartStrategyRunInput,
+  StrategyRunEvaluation,
   StrategyRunPresence,
   StrategyRunRecord,
   StrategyRunStats,
@@ -61,6 +67,20 @@ type PendingOrder = { side: "buy" | "sell"; intent: OrderIntent };
 type OrderAction =
   | { kind: "limit"; side: "buy" | "sell"; intent: OrderIntent }
   | { kind: "cancel" };
+
+export interface LiveRunnerOptions {
+  /** See `config.liveRunner.mode`. Only "heartbeat" evaluates inside the heartbeat request. */
+  mode: LiveRunnerMode;
+  /** See `config.liveRunner.presenceGate`. */
+  presenceGate: LiveRunPresenceGate;
+}
+
+/** Closed bars a caller already fetched for a run's (exchange, symbol, interval). */
+export interface PrefetchedBars {
+  exchange: PreferredExchange;
+  interval: string;
+  bars: StrategyBar[];
+}
 
 function emptyStats(): StrategyRunStats {
   return {
@@ -105,7 +125,10 @@ function mapRunTrades(trades: Trade[]): StrategyRunTrade[] {
   }));
 }
 
-async function toView(run: StrategyRunRecord): Promise<StrategyRunView> {
+async function toView(
+  run: StrategyRunRecord,
+  evaluation: StrategyRunEvaluation,
+): Promise<StrategyRunView> {
   const trades = await findTradesByStrategyRunId(run.id);
   return {
     id: run.id,
@@ -117,6 +140,7 @@ async function toView(run: StrategyRunRecord): Promise<StrategyRunView> {
     exchange: run.exchange,
     status: run.status,
     presence: derivePresence(run),
+    evaluation,
     lastProcessedBarTime: run.lastProcessedBarTime?.toISOString() ?? null,
     lastHeartbeatAt: run.lastHeartbeatAt?.toISOString() ?? null,
     lastError: run.lastError,
@@ -129,7 +153,7 @@ async function toView(run: StrategyRunRecord): Promise<StrategyRunView> {
   };
 }
 
-function derivePresence(run: StrategyRunRecord): StrategyRunPresence {
+export function derivePresence(run: StrategyRunRecord): StrategyRunPresence {
   if (run.status !== "running") return "stopped";
   if (!run.lastHeartbeatAt) return "idle";
   const age = Date.now() - run.lastHeartbeatAt.getTime();
@@ -152,7 +176,7 @@ async function strategyRunHolding(
   return runPosition([...newestFirst].reverse(), symbol);
 }
 
-function intervalSeconds(interval: string): number {
+export function intervalSeconds(interval: string): number {
   return INTERVAL_SECONDS[interval.toLowerCase()] ?? 3600;
 }
 
@@ -160,7 +184,7 @@ function isBarClosed(bar: StrategyBar, interval: string, nowSec: number): boolea
   return bar.time + intervalSeconds(interval) <= nowSec;
 }
 
-function candlesToBars(
+export function candlesToBars(
   candles: { timestamp: Date; open: number; high: number; low: number; close: number; volume: number }[],
 ): StrategyBar[] {
   return [...candles]
@@ -230,6 +254,36 @@ class StrategyCache {
 export class LiveRunnerService {
   private readonly strategies = new StrategyCache();
 
+  constructor(
+    public options: LiveRunnerOptions = {
+      mode: config.liveRunner.mode,
+      presenceGate: config.liveRunner.presenceGate,
+    },
+  ) {}
+
+  /** True when this run only advances while a browser is sending heartbeats. */
+  requiresPresence(run: StrategyRunRecord): boolean {
+    if (this.options.mode === "heartbeat") return true;
+    switch (this.options.presenceGate) {
+      case "all":
+        return true;
+      case "demo":
+        return run.userIsDemo;
+      case "none":
+        return false;
+    }
+  }
+
+  /** Whether a background scheduler should evaluate this run now (ignoring bar timing). */
+  shouldScheduleRun(run: StrategyRunRecord): boolean {
+    if (run.status !== "running") return false;
+    return !this.requiresPresence(run) || derivePresence(run) === "active";
+  }
+
+  private view(run: StrategyRunRecord): Promise<StrategyRunView> {
+    return toView(run, this.requiresPresence(run) ? "presence" : "background");
+  }
+
   /** Free every cached isolate. Call on shutdown: Node 22+ aborts if a live isolate outlasts it. */
   disposeStrategies(): void {
     this.strategies.clear();
@@ -243,9 +297,9 @@ export class LiveRunnerService {
       allowArchived: true,
     });
     const running = await findRunningStrategyRun(portfolioId, userId);
-    if (running) return await toView(running);
+    if (running) return await this.view(running);
     const latest = await findLatestStrategyRun(portfolioId, userId);
-    return latest ? await toView(latest) : null;
+    return latest ? await this.view(latest) : null;
   }
 
   async start(
@@ -352,7 +406,7 @@ export class LiveRunnerService {
       protectManualPositions,
     });
 
-    return await toView(run);
+    return await this.view(run);
   }
 
   async stop(
@@ -365,7 +419,7 @@ export class LiveRunnerService {
     const running = await findRunningStrategyRun(portfolioId, userId);
     if (!running) {
       const latest = await findLatestStrategyRun(portfolioId, userId);
-      return latest ? await toView(latest) : null;
+      return latest ? await this.view(latest) : null;
     }
 
     const cancelled = await cancelOpenOrdersForRun(running.id);
@@ -373,7 +427,7 @@ export class LiveRunnerService {
     if (cancelled > 0) logs = pushLog(logs, `Cancelled ${cancelled} open limit order(s)`);
     await updateStrategyRunState(running.id, userId, { logs });
     const stopped = await stopStrategyRun(running.id, userId);
-    return stopped ? await toView(stopped) : null;
+    return stopped ? await this.view(stopped) : null;
   }
 
   async heartbeat(
@@ -384,7 +438,15 @@ export class LiveRunnerService {
     const running = await findRunningStrategyRun(portfolioId, userId);
     if (!running) {
       const latest = await findLatestStrategyRun(portfolioId, userId);
-      return latest ? await toView(latest) : null;
+      return latest ? await this.view(latest) : null;
+    }
+
+    if (this.options.mode !== "heartbeat") {
+      // A background scheduler evaluates bars; the heartbeat only records presence.
+      const updated = await updateStrategyRunState(running.id, userId, {
+        lastHeartbeatAt: new Date(),
+      });
+      return updated ? await this.view(updated) : null;
     }
 
     const updated = await updateStrategyRunState(running.id, userId, {
@@ -397,13 +459,8 @@ export class LiveRunnerService {
   }
 
   /**
-   * Process new closed bars while presence is fresh.
+   * Heartbeat path ("heartbeat" mode): process new closed bars while presence is fresh.
    * Catch-up fills use next-bar open; trailing live signal uses live ask/bid.
-   *
-   * Network reads (strategy, candles) happen first. Bar processing then runs in one
-   * transaction holding the run row lock: concurrent ticks for the same run serialise,
-   * re-read `last_processed_bar_time`, and never fill a bar twice. If anything throws,
-   * every fill from this tick rolls back and the error is recorded on the run.
    */
   async tick(
     userId: string,
@@ -417,9 +474,39 @@ export class LiveRunnerService {
     }
 
     if (derivePresence(run) === "idle") {
-      return await toView(run);
+      return await this.view(run);
     }
 
+    return await this.view(
+      await this.evaluateRun(run, { touchHeartbeat: true }),
+    );
+  }
+
+  /**
+   * Background path (scheduler): evaluate every new closed bar for a running run.
+   * Does not touch `last_heartbeat_at`, so presence keeps meaning "a browser is open".
+   * Pass `prefetched` bars when the caller already synced this run's candle series.
+   * Never throws for strategy or market errors: they are recorded on the run.
+   */
+  advanceRun(
+    run: StrategyRunRecord,
+    prefetched?: PrefetchedBars,
+  ): Promise<StrategyRunRecord> {
+    return this.evaluateRun(run, { touchHeartbeat: false, prefetched });
+  }
+
+  /**
+   * Network reads (strategy, candles) happen first. Bar processing then runs in one
+   * transaction holding the run row lock: concurrent evaluations of the same run (two
+   * heartbeats, a heartbeat and the scheduler, two schedulers) serialise, re-read
+   * `last_processed_bar_time`, and never fill a bar twice. If anything throws, every fill
+   * from this pass rolls back and the error is recorded on the run.
+   */
+  private async evaluateRun(
+    run: StrategyRunRecord,
+    options: { touchHeartbeat: boolean; prefetched?: PrefetchedBars },
+  ): Promise<StrategyRunRecord> {
+    const { userId, portfolioId } = run;
     try {
       const strategy = await findStrategyForUser(run.strategyId, userId);
       if (!strategy) {
@@ -437,9 +524,15 @@ export class LiveRunnerService {
 
       const { interval } = resolveBacktestInterval(strategy.timeframe, exchange);
       const sandboxed = this.strategies.get(strategy);
-      const bars = candlesToBars(
-        await marketService.getCandles(run.symbol, interval, exchange),
-      );
+      const prefetched = options.prefetched;
+      const bars =
+        prefetched &&
+        prefetched.exchange === exchange &&
+        prefetched.interval === interval
+          ? prefetched.bars
+          : candlesToBars(
+              await marketService.getCandles(run.symbol, interval, exchange),
+            );
 
       const saved = await withTransaction((client) =>
         this.processNewBars(client, {
@@ -450,20 +543,21 @@ export class LiveRunnerService {
           params: strategy.params,
           bars,
           interval,
+          touchHeartbeat: options.touchHeartbeat,
         }),
       );
-      return await toView(saved ?? run);
+      return saved ?? run;
     } catch (error) {
       const message =
         error instanceof Error ? error.message : "Tick failed";
       const current =
         (await findRunningStrategyRun(portfolioId, userId)) ?? run;
       const saved = await updateStrategyRunState(run.id, userId, {
-        lastHeartbeatAt: new Date(),
+        ...(options.touchHeartbeat ? { lastHeartbeatAt: new Date() } : {}),
         lastError: message,
         logs: pushLog(current.logs, `Error: ${message}`),
       });
-      return await toView(saved ?? run);
+      return saved ?? run;
     }
   }
 
@@ -477,9 +571,13 @@ export class LiveRunnerService {
       params: StrategyParams;
       bars: StrategyBar[];
       interval: string;
+      touchHeartbeat: boolean;
     },
   ): Promise<StrategyRunRecord | null> {
     const { userId, portfolioId, bars, interval } = input;
+    const heartbeatPatch = input.touchHeartbeat
+      ? { lastHeartbeatAt: new Date() }
+      : {};
 
     const run = await findStrategyRunForUpdate(client, input.runId, userId);
     if (!run || run.status !== "running") {
@@ -499,19 +597,16 @@ export class LiveRunnerService {
     }
 
     if (closedIndexes.length === 0) {
-      return updateStrategyRunState(
-        run.id,
-        userId,
-        { lastHeartbeatAt: new Date() },
-        client,
-      );
+      return input.touchHeartbeat
+        ? updateStrategyRunState(run.id, userId, heartbeatPatch, client)
+        : run;
     }
 
     let logs = [...run.logs];
     if (closedIndexes.length > 1) {
       logs = pushLog(
         logs,
-        `Catch-up: ${closedIndexes.length} closed bars since last visit`,
+        `Catch-up: ${closedIndexes.length} closed bars since last evaluation`,
       );
     }
 
@@ -584,7 +679,7 @@ export class LiveRunnerService {
       userId,
       {
         lastProcessedBarTime: lastProcessed,
-        lastHeartbeatAt: new Date(),
+        ...heartbeatPatch,
         lastError: null,
         logs,
       },

@@ -8,6 +8,7 @@ import { candleService } from "./services/market/candle.service.js";
 import { liveRunnerService } from "./services/strategy/liveRunner.service.js";
 import { orderMatcher } from "./services/trading/orderMatcher.js";
 import { runMigrations } from "./db/migrate.js";
+import { LiveRunScheduler } from "./worker/liveRunScheduler.js";
 import {
   attachWebSocketServer,
   shutdownWebSocketServer,
@@ -34,6 +35,12 @@ async function start(): Promise<void> {
   server.listen(config.port, () => {
     logger.info("backend", "listening", { port: config.port, env: config.nodeEnv });
   });
+
+  // "inline": evaluate live runs on bar close inside this process. "worker" leaves that to
+  // `worker.ts`; "heartbeat" evaluates only inside heartbeat requests.
+  const scheduler =
+    config.liveRunner.mode === "inline" ? new LiveRunScheduler() : null;
+  await scheduler?.start();
 
   const shutdown = async (signal: string) => {
     logger.info("backend", `received ${signal}, shutting down`);

@@ -34,3 +34,7 @@ coverage/
 # Local scratch output
 output/
 tmp/
+
+# Playwright
+playwright-report/
+test-results/

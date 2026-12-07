@@ -20,3 +20,6 @@ process.env.JWT_SECRET = "test-secret";
 process.env.NODE_ENV = "test";
 process.env.EXCHANGE = "gemini";
 process.env.STARTING_CASH_BALANCE = "100000";
+// The shared liveRunnerService keeps the heartbeat path so its characterisation tests still
+// drive it; scheduler tests build their own runner in worker mode.
+process.env.LIVE_RUNNER_MODE = "heartbeat";

@@ -76,6 +76,34 @@ function parseTrustProxy(value: string | undefined, isProd: boolean): number | b
   return hops;
 }
 
+/**
+ * Where live strategy runs are evaluated:
+ * - "inline": a scheduler inside the API process (default; simplest for local dev).
+ * - "worker": a separate `worker.ts` process; the API only records heartbeats.
+ * - "heartbeat": legacy, evaluated inside `POST .../heartbeat` while a browser has the tab open.
+ */
+export type LiveRunnerMode = "inline" | "worker" | "heartbeat";
+
+function parseLiveRunnerMode(value: string | undefined): LiveRunnerMode {
+  const mode = (value ?? "inline").trim();
+  if (mode === "inline" || mode === "worker" || mode === "heartbeat") return mode;
+  throw new Error(`Invalid LIVE_RUNNER_MODE: ${value}`);
+}
+
+/**
+ * Which running runs the scheduler skips while nobody has the Strategies tab open:
+ * - "demo": only throwaway demo accounts (default), so idle demos don't poll exchanges.
+ * - "all": every run, like the old heartbeat-only behaviour.
+ * - "none": every run advances on bar close regardless of presence.
+ */
+export type LiveRunPresenceGate = "demo" | "all" | "none";
+
+function parsePresenceGate(value: string | undefined): LiveRunPresenceGate {
+  const gate = (value ?? "demo").trim();
+  if (gate === "demo" || gate === "all" || gate === "none") return gate;
+  throw new Error(`Invalid LIVE_RUN_PRESENCE_GATE: ${value}`);
+}
+
 const isProd = process.env.NODE_ENV === "production";
 
 export const config = {
@@ -84,6 +112,11 @@ export const config = {
   databaseUrl: requireDatabaseUrl(),
   corsOrigin: parseCorsOrigins(process.env.CORS_ORIGIN),
   exchange: process.env.EXCHANGE ?? "gemini",
+  /**
+   * "synthetic" swaps every exchange for deterministic offline prices and skips the
+   * upstream Gemini socket. Used by the end-to-end suite; never set in production.
+   */
+  marketData: process.env.MARKET_DATA === "synthetic" ? "synthetic" : "live",
   geminiBaseUrl: process.env.GEMINI_BASE_URL ?? "https://api.gemini.com",
   geminiWsUrl: process.env.GEMINI_WS_URL ?? "wss://ws.gemini.com",
   coinbaseBaseUrl: process.env.COINBASE_BASE_URL ?? "https://api.coinbase.com",
@@ -96,6 +129,16 @@ export const config = {
   /** "Try demo" creates throwaway accounts that are deleted after demoTtlHours. */
   demoEnabled: process.env.DEMO_ENABLED !== "false",
   demoTtlHours: parsePositiveInt("DEMO_TTL_HOURS", 24),
+  /** Postgres pool size per process. Keep API + worker under the database's connection limit. */
+  databasePoolMax: parsePositiveInt("DATABASE_POOL_MAX", 10),
+  liveRunner: {
+    mode: parseLiveRunnerMode(process.env.LIVE_RUNNER_MODE),
+    presenceGate: parsePresenceGate(process.env.LIVE_RUN_PRESENCE_GATE),
+    /** How often the scheduler checks for runs whose next bar has closed. */
+    pollMs: parsePositiveInt("LIVE_RUNNER_POLL_MS", 15_000),
+    /** Wait this long after a bar's close before reading it, so the exchange has published it. */
+    barCloseGraceMs: parsePositiveInt("LIVE_RUNNER_GRACE_MS", 10_000),
+  },
   rateLimits: {
     /** New accounts (register + demo) per IP per hour. */
     signupsPerHour: parsePositiveInt("RATE_LIMIT_SIGNUPS_PER_HOUR", 10),
