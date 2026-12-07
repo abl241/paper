@@ -1,7 +1,0 @@
-[build]
-builder = "nixpacks"
-
-[deploy]
-startCommand = "npm run start -w backend"
-restartPolicyType = "on_failure"
-restartPolicyMaxRetries = 10
