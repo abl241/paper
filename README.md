@@ -144,7 +144,7 @@ paper/
 
 ## Run locally
 
-**Needs:** Node.js 20+, PostgreSQL
+**Needs:** Node.js 24 (`nvm use` reads `.nvmrc`), PostgreSQL
 
 ```bash
 createdb paper_trading          # or create the DB named in DATABASE_URL
@@ -157,7 +157,7 @@ Vite reads env from the repo root (see `frontend/vite.config.ts`). Migrations ap
 
 `@paper/shared` is compiled to `packages/shared/dist` on `npm install` and by the root `build`, `typecheck` and `test` scripts. After editing it while `npm run dev` is running, rebuild it with `npm run build:shared`. Deploys must build from the repo root (for example `npm ci && npm run build:shared && npm run build -w backend`) so the backend can resolve it.
 
-The strategy sandbox (`isolated-vm`) requires Node to run with `--no-node-snapshot`; the `dev`, `start` and test scripts already pass it, so start the backend through them rather than `node dist/index.js` directly.
+The strategy sandbox (`isolated-vm`) is a native module built for one Node version: after switching Node, run `npm rebuild isolated-vm`. It also requires Node to run with `--no-node-snapshot`; the `dev`, `start` and test scripts already pass it, so start the backend through them rather than `node dist/index.js` directly.
 
 ### Tests and checks
 
