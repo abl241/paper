@@ -66,6 +66,17 @@ const RUN_SELECT = `id, user_id, portfolio_id, strategy_id, strategy_name, symbo
   last_error, logs, protect_manual_positions, created_at, updated_at,
   (SELECT u.is_demo FROM users u WHERE u.id = strategy_runs.user_id) AS user_is_demo`;
 
+/** Strategy name of every run that has traded in a portfolio, keyed by run id. */
+export async function findStrategyNamesByPortfolio(
+  portfolioId: string,
+): Promise<Map<string, string>> {
+  const result = await pool.query<{ id: string; strategy_name: string }>(
+    `SELECT id, strategy_name FROM strategy_runs WHERE portfolio_id = $1`,
+    [portfolioId],
+  );
+  return new Map(result.rows.map((row) => [row.id, row.strategy_name]));
+}
+
 export async function findRunningStrategyRun(
   portfolioId: string,
   userId: string,

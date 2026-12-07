@@ -27,3 +27,23 @@ test("Try the demo opens a seeded portfolio with positions and an equity curve",
   expect(values.length).toBeGreaterThan(2);
   expect(Math.max(...values) - Math.min(...values)).toBeGreaterThan(1);
 });
+
+test("Performance shows risk stats and a trade journal of the seeded history", async ({
+  page,
+}) => {
+  await startDemo(page);
+  await page.getByRole("link", { name: "Performance", exact: true }).click();
+
+  await expect(page.getByRole("heading", { name: "Sharpe" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Max drawdown" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Trade journal" })).toBeVisible();
+
+  const journal = page.locator("table").last();
+  // The seeded ETH buy was partly sold, so it stays one open round trip.
+  const eth = journal.getByRole("row").filter({ hasText: "ETH-USD" }).first();
+  await expect(eth).toContainText("Open");
+  await expect(eth).toContainText("held");
+
+  await page.getByLabel("Status").selectOption("closed");
+  await expect(journal.getByText("Open", { exact: true })).toHaveCount(0);
+});

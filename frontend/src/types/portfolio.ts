@@ -9,5 +9,7 @@ export type {
   PortfolioSummary,
   PositionWithMetrics,
   PreferredExchange,
+  RiskStats,
+  RoundTrip,
   Trade,
 } from "@paper/shared";
