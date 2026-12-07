@@ -11,10 +11,17 @@ import {
   type ExchangeName,
 } from "../exchanges/index.js";
 import type { Exchange } from "../exchanges/types.js";
+import { candleService } from "./candle.service.js";
+import { INTERVAL_MS, toStoredInterval } from "./candleIntervals.js";
 
 const SUMMARY_CACHE_TTL_MS = 45_000;
 const TICKER_CONCURRENCY = 8;
 const CHANGE_CONCURRENCY = 4;
+/** Enough closed 1h bars for a 24h change. */
+const CHANGE_WINDOW_MS = 26 * 60 * 60 * 1000;
+/** Focus "All": as far back as the old paged fetch went (40 pages of 300 bars, at most 15 years). */
+const FULL_HISTORY_BARS = 40 * 300;
+const FULL_HISTORY_MS = 15 * 365 * 24 * 60 * 60 * 1000;
 
 interface SummaryCacheEntry {
   expiresAt: number;
@@ -111,34 +118,40 @@ export class MarketService {
     return this.resolveExchange(exchange).getTrades(symbol);
   }
 
+  /**
+   * Candles from the local store (see CandleService). `fullHistory` reaches back as far as
+   * one sync allows; for daily bars it reads Coinbase, whose history goes back years, because
+   * Gemini's daily endpoint only returns about one.
+   */
   async getCandles(
     symbol: string,
     interval: string,
     exchange?: string | ExchangeName,
-    options?: { fullHistory?: boolean },
+    options: { fullHistory?: boolean; from?: number; includeForming?: boolean } = {},
   ): Promise<Candle[]> {
-    const preferred = this.resolveExchange(exchange);
-    const normalized = interval.toLowerCase();
-    const isDaily = normalized === "1d" || normalized === "1day";
+    const preferred = parseExchangeName(exchange);
+    const stored = toStoredInterval(interval);
+    const read = (venue: ExchangeName, from?: number) =>
+      candleService.getCandles(venue, symbol, stored, {
+        from,
+        includeForming: options.includeForming,
+      });
 
-    // Gemini's public daily candle endpoint only returns ~1 year of bars.
-    // For Focus "All", pull deep history from Coinbase (paginated) when possible.
-    if (options?.fullHistory && isDaily) {
+    if (!options.fullHistory) {
+      return read(preferred, options.from);
+    }
+
+    const from =
+      Date.now() - Math.min(FULL_HISTORY_MS, FULL_HISTORY_BARS * INTERVAL_MS[stored]);
+    if (stored === "1d") {
       try {
-        const deep = await this.resolveExchange("coinbase").getCandles(
-          symbol,
-          "1d",
-          { fullHistory: true },
-        );
-        if (deep.length > 0) {
-          return deep;
-        }
+        const deep = await read("coinbase", from);
+        if (deep.length > 0) return deep;
       } catch {
         // Fall back to the preferred exchange below.
       }
     }
-
-    return preferred.getCandles(symbol, interval, options);
+    return read(preferred, from);
   }
 
   async getSummaries(options: GetSummariesOptions = {}): Promise<{
@@ -228,7 +241,9 @@ export class MarketService {
     return mapPool(tickers, CHANGE_CONCURRENCY, async (ticker) => {
       let change24h: number | undefined;
       try {
-        const candles = await exchange.getCandles(ticker.symbol, "1h");
+        const candles = await candleService.getCandles(exchange.name, ticker.symbol, "1h", {
+          from: Date.now() - CHANGE_WINDOW_MS,
+        });
         change24h = changeFromCandles(ticker.last, candles);
       } catch {
         change24h = undefined;

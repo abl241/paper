@@ -188,6 +188,23 @@ A nightly worker job deletes rows past retention and drops series not requested 
 Done when running the same backtest twice makes zero exchange calls the second time; a 90-day 1h backtest
 on Coinbase works; and the Markets page makes O(1) upstream calls per refresh instead of O(N).
 
+
+**Status (Phase 3, first PR):** the candle store is in; `market/http.ts`, `TickerCache` and bulk summary
+endpoints are still open. Differences from the plan:
+- Prices are `DOUBLE PRECISION`, not `NUMERIC(28,10)`: they round-trip JS numbers exactly, are 8 bytes a column,
+  and keep sub-1e-10 prices that 10 decimals would truncate.
+- Code lives in today's layout (`services/market/candle.service.ts`, `models/candle.model.ts`); the Phase 4
+  folder move takes it to `market/`.
+- Coverage is tracked as a gap-free window per series. Coinbase is asked only for the gaps next to it
+  (`Exchange.getCandleRange`); Gemini's fixed window is fetched again only when a newer bar has closed,
+  and only the part a read asked for is stored, so storage follows demand.
+- One sync asks a venue for at most 36,000 bars (120 Coinbase pages). Backtest "max" is sized per interval
+  (3 days of 1m up to 5 years of 1d) so a cold run stays near 30 pages.
+- Gemini backtests fill history Gemini doesn't have from Coinbase and add a note to the result (decision 2).
+- Retention runs at startup and after candle syncs, at most once a day (claimed in `candle_maintenance`),
+  instead of on a nightly timer; it moves to the worker in Phase 4.
+- Live runs read closed bars only; Focus charts add the forming bar from a 10-second cache.
+- Market summaries read 24h change from stored 1h bars (26 hours per symbol) until the bulk endpoints land.
 ---
 
 ## Phase 4: Worker process

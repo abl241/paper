@@ -13,13 +13,15 @@ import type {
   BacktestSummary,
   CreateBacktestInput,
 } from "../../types/research.js";
+import type { Candle } from "../../types/market.js";
+import { INTERVAL_MS, toStoredInterval } from "../market/candleIntervals.js";
 import { marketService } from "../market/market.service.js";
 import { settingsService } from "../settings/settings.service.js";
 import { compileStrategy } from "../strategy/runtime.js";
 import { runBacktest } from "./backtest.engine.js";
 import {
   BACKTEST_RANGES,
-  filterBarsByRange,
+  backtestRangeStart,
   resolveBacktestInterval,
 } from "./candleInterval.js";
 
@@ -80,6 +82,49 @@ function normalizeExchange(
     throw new AppError("Invalid exchange", 400, "INVALID_EXCHANGE");
   }
   return value as PreferredExchange;
+}
+
+/** Older bars than this past `from` count as "the venue doesn't reach back". */
+const GAP_TOLERANCE_BARS = 2;
+
+/**
+ * Closed bars from `fromMs` on. Gemini only serves a recent window, so when it starts
+ * later than asked, the older part comes from Coinbase and the run says so.
+ */
+async function loadBacktestCandles(
+  symbol: string,
+  interval: string,
+  exchange: PreferredExchange,
+  fromMs: number,
+  notes: string[],
+): Promise<Candle[]> {
+  const candles = await marketService.getCandles(symbol, interval, exchange, { from: fromMs });
+  if (exchange !== "gemini") return candles;
+
+  const stepMs = INTERVAL_MS[toStoredInterval(interval)];
+  const firstMs = candles[0]?.timestamp.getTime() ?? Date.now();
+  if (firstMs - fromMs <= GAP_TOLERANCE_BARS * stepMs) return candles;
+
+  const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  let older: Candle[] = [];
+  try {
+    older = (
+      await marketService.getCandles(symbol, interval, "coinbase", { from: fromMs })
+    ).filter((candle) => candle.timestamp.getTime() < firstMs);
+  } catch {
+    // Symbol not on Coinbase, or Coinbase is down: run on what Gemini has.
+  }
+
+  if (older.length > 0) {
+    notes.push(
+      `Gemini ${interval} history starts ${day(firstMs)}; bars from ${day(
+        older[0].timestamp.getTime(),
+      )} to then come from Coinbase`,
+    );
+  } else {
+    notes.push(`Gemini ${interval} history only goes back to ${day(firstMs)}`);
+  }
+  return [...older, ...candles];
 }
 
 export class ResearchService {
@@ -178,29 +223,24 @@ export class ResearchService {
 
     try {
 
+      const fromMs = backtestRangeStart(range, interval);
       let candles;
       try {
-        candles = await marketService.getCandles(symbol, interval, exchange);
+        candles = await loadBacktestCandles(symbol, interval, exchange, fromMs, notes);
       } catch (error) {
         const message =
           error instanceof Error ? error.message : "Failed to fetch candles";
         throw new AppError(message, 400, "CANDLE_FETCH_FAILED");
       }
 
-      const sorted = [...candles].sort(
-        (a, b) => a.timestamp.getTime() - b.timestamp.getTime(),
-      );
-      const bars = filterBarsByRange(
-        sorted.map((candle) => ({
-          time: Math.floor(candle.timestamp.getTime() / 1000),
-          open: candle.open,
-          high: candle.high,
-          low: candle.low,
-          close: candle.close,
-          volume: candle.volume,
-        })),
-        range,
-      );
+      const bars = candles.map((candle) => ({
+        time: Math.floor(candle.timestamp.getTime() / 1000),
+        open: candle.open,
+        high: candle.high,
+        low: candle.low,
+        close: candle.close,
+        volume: candle.volume,
+      }));
 
       if (bars.length < 2) {
         throw new AppError(

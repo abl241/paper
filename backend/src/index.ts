@@ -4,6 +4,7 @@ import { config } from "./config/index.js";
 import { closePool, verifyDatabaseConnection } from "./config/database.js";
 import { logger } from "./utils/logger.js";
 import { authService } from "./services/auth/auth.service.js";
+import { candleService } from "./services/market/candle.service.js";
 import { liveRunnerService } from "./services/strategy/liveRunner.service.js";
 import { runMigrations } from "./db/migrate.js";
 import {
@@ -20,6 +21,8 @@ async function start(): Promise<void> {
   // Expired demos are also swept whenever a new demo starts. No timer: on Neon's free
   // tier an hourly query would wake the database around the clock.
   await authService.deleteExpiredDemoAccounts();
+  // Candle retention: at most once a day, here and after candle syncs (same reason, no timer).
+  await candleService.pruneIfDue();
 
   const app = createApp();
   const server = createServer(app);

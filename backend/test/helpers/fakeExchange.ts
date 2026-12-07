@@ -26,7 +26,7 @@ export class FakeExchange implements Exchange {
   private readonly candles = new Map<string, Candle[]>();
   private readonly tickers = new Map<string, Ticker>();
   /** Calls per method, for asserting upstream traffic. */
-  readonly calls = { getTicker: 0, getCandles: 0 };
+  readonly calls = { getTicker: 0, getCandles: 0, getCandleRange: 0 };
 
   constructor(name: ExchangeName = "gemini") {
     this.name = name;
@@ -78,6 +78,30 @@ export class FakeExchange implements Exchange {
     this.calls.getCandles += 1;
     return (this.candles.get(key(symbol, interval)) ?? []).map((c) => ({ ...c }));
   }
+}
+
+/** A venue that fetches arbitrary windows, like Coinbase. Records each window asked for. */
+export class FakeRangeExchange extends FakeExchange {
+  readonly ranges: { from: number; to: number }[] = [];
+
+  async getCandleRange(
+    symbol: string,
+    interval: string,
+    fromMs: number,
+    toMs: number,
+  ): Promise<Candle[]> {
+    this.calls.getCandleRange += 1;
+    this.ranges.push({ from: fromMs, to: toMs });
+    const all = await super.getCandles(symbol, interval);
+    this.calls.getCandles -= 1;
+    return all.filter((c) => c.timestamp.getTime() >= fromMs && c.timestamp.getTime() <= toMs);
+  }
+}
+
+export function installFakeRangeExchange(name: ExchangeName = "coinbase"): FakeRangeExchange {
+  const fake = new FakeRangeExchange(name);
+  setExchangeInstance(name, fake);
+  return fake;
 }
 
 /** Install a fresh FakeExchange as the adapter for `name` (default gemini). */

@@ -63,7 +63,7 @@ export async function getCandles(req: Request, res: Response): Promise<void> {
     getRouteParam(req, "symbol"),
     interval,
     parseExchangeName(exchange),
-    { fullHistory: history ?? false },
+    { fullHistory: history ?? false, includeForming: true },
   );
 
   const sorted = [...candles].sort(
