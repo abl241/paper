@@ -21,6 +21,8 @@ interface BuildMarkedEquityCurveInput {
   exchange: string;
   resolution: EquityResolution;
   currentEquity: number;
+  /** Symbol whose buy-and-hold value is added to each point, scaled to starting cash. */
+  benchmarkSymbol?: string;
 }
 
 function priceAtOrBefore(
@@ -151,13 +153,19 @@ export async function buildMarkedEquityCurve(
     exchange,
     resolution,
     currentEquity,
+    benchmarkSymbol,
   } = input;
 
   const startMs = createdAt.getTime();
   const endMs = Date.now();
   const stepMs = RESOLUTION_MS[resolution];
 
-  const symbols = [...new Set(trades.map((trade) => trade.symbol))];
+  const symbols = [
+    ...new Set([
+      ...trades.map((trade) => trade.symbol),
+      ...(benchmarkSymbol ? [benchmarkSymbol] : []),
+    ]),
+  ];
   const candleMap = new Map<string, Candle[]>();
 
   await Promise.all(
@@ -189,6 +197,10 @@ export async function buildMarkedEquityCurve(
   let tradeIndex = 0;
 
   const curve: EquityPoint[] = [];
+  const benchmarkCandles = benchmarkSymbol ? candleMap.get(benchmarkSymbol) ?? [] : [];
+  // Price when the portfolio opened, or the earliest candle we have after that.
+  const benchmarkBase =
+    priceAtOrBefore(benchmarkCandles, startMs) ?? benchmarkCandles[0]?.close ?? null;
 
   for (const timeMs of sampleTimes) {
     while (
@@ -200,10 +212,15 @@ export async function buildMarkedEquityCurve(
     }
 
     const equity = markEquity(cash, holdings, candleMap, lastPrice, timeMs);
+    const benchmarkPrice =
+      benchmarkBase != null ? priceAtOrBefore(benchmarkCandles, timeMs) : null;
     curve.push({
       t: new Date(timeMs).toISOString(),
       equity,
       kind: "marked",
+      ...(benchmarkPrice != null && benchmarkBase
+        ? { benchmark: roundUsd((startingCash * benchmarkPrice) / benchmarkBase) }
+        : {}),
     });
   }
 
@@ -224,9 +241,9 @@ export async function buildMarkedEquityCurve(
 
   // Snap the final point to live marked equity so the chart matches the summary.
   curve[curve.length - 1] = {
+    ...curve[curve.length - 1],
     t: new Date().toISOString(),
     equity: currentEquity,
-    kind: "marked",
   };
 
   return curve;

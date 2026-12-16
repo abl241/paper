@@ -13,6 +13,7 @@ import {
   updatePortfolioMeta,
 } from "../../models/portfolio.model.js";
 import { findPositionsByPortfolioId } from "../../models/position.model.js";
+import { findStrategyNamesByPortfolio } from "../../models/strategy-run.model.js";
 import {
   findTradesByPortfolioId,
   findTradesChronological,
@@ -29,6 +30,7 @@ import type {
   PortfolioSummary,
   Position,
   PositionWithMetrics,
+  RoundTrip,
   Trade,
   TradeFilters,
   UpdatePortfolioInput,
@@ -37,7 +39,11 @@ import { EXCHANGE_OPTIONS } from "../../types/settings.js";
 import { roundUsd } from "../../utils/decimal.js";
 import { marketService } from "../market/market.service.js";
 import { settingsService } from "../settings/settings.service.js";
+import { buildRoundTrips, closedTripStats, computeRiskStats } from "./analytics.js";
 import { buildMarkedEquityCurve } from "./equityCurve.builder.js";
+
+/** What the portfolio's return is compared against. */
+const BENCHMARK_SYMBOL = "BTC-USD";
 
 function toListItem(portfolio: PortfolioRecord): PortfolioListItem {
   return {
@@ -325,13 +331,8 @@ export class PortfolioService {
   ): Promise<PerformanceStats> {
     const detail = await this.getPortfolioDetail(userId, portfolioId);
     const chronological = await findTradesChronological(portfolioId);
-    const closed = chronological.filter(
-      (trade) => trade.side === "sell" && trade.realizedPnL != null,
-    );
-
-    const wins = closed.filter((t) => (t.realizedPnL ?? 0) > 0);
-    const losses = closed.filter((t) => (t.realizedPnL ?? 0) < 0);
-    const realizedValues = closed.map((t) => t.realizedPnL ?? 0);
+    const strategyNames = await findStrategyNamesByPortfolio(portfolioId);
+    const trips = closedTripStats(buildRoundTrips(chronological, strategyNames));
 
     const exchange = await this.resolveExchange(userId, detail.portfolio);
     const settings = await settingsService.getSettings(userId);
@@ -342,6 +343,7 @@ export class PortfolioService {
       exchange,
       resolution: settings.equityResolution,
       currentEquity: detail.summary.totalEquity,
+      benchmarkSymbol: BENCHMARK_SYMBOL,
     });
 
     return {
@@ -350,25 +352,35 @@ export class PortfolioService {
       totalReturnPct: detail.summary.totalReturnPct,
       totalRealizedPnL: detail.summary.totalRealizedPnL,
       totalUnrealizedPnL: detail.summary.totalUnrealizedPnL,
-      winRate:
-        closed.length === 0 ? null : wins.length / closed.length,
-      avgWin:
-        wins.length === 0
-          ? null
-          : wins.reduce((s, t) => s + (t.realizedPnL ?? 0), 0) / wins.length,
-      avgLoss:
-        losses.length === 0
-          ? null
-          : losses.reduce((s, t) => s + (t.realizedPnL ?? 0), 0) /
-            losses.length,
-      bestTrade:
-        realizedValues.length === 0 ? null : Math.max(...realizedValues),
-      worstTrade:
-        realizedValues.length === 0 ? null : Math.min(...realizedValues),
+      winRate: trips.winRate,
+      avgWin: trips.avgWin,
+      avgLoss: trips.avgLoss,
+      bestTrade: trips.bestTrade,
+      worstTrade: trips.worstTrade,
+      profitFactor: trips.profitFactor,
+      expectancy: trips.expectancy,
+      avgHoldingSeconds: trips.avgHoldingSeconds,
       tradeCount: chronological.length,
-      closedTradeCount: closed.length,
+      closedTradeCount: trips.closedCount,
+      risk: computeRiskStats(
+        equityCurve,
+        detail.portfolio.startingCash,
+        BENCHMARK_SYMBOL,
+      ),
       equityCurve,
     };
+  }
+
+  /** Every fill grouped into round trips, newest first. */
+  async getJournal(userId: string, portfolioId: string): Promise<RoundTrip[]> {
+    await this.requireOwnedPortfolio(userId, portfolioId, {
+      allowArchived: true,
+    });
+    const [chronological, strategyNames] = await Promise.all([
+      findTradesChronological(portfolioId),
+      findStrategyNamesByPortfolio(portfolioId),
+    ]);
+    return buildRoundTrips(chronological, strategyNames);
   }
 
   private async enrichPositions(

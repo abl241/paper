@@ -39,6 +39,12 @@
   border-radius: 999px;
 }
 
+.legendSwatchDashed {
+  width: 0.9rem;
+  height: 0;
+  border-top: 2px dashed var(--ink-faint, #98a2b3);
+}
+
 .readoutLabel {
   width: 100%;
   color: var(--ink-muted);

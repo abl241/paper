@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { ApiErrorBody, ApiResponse, AuthResponse, StrategySummary } from "@paper/shared";
+import type {
+  ApiErrorBody,
+  ApiResponse,
+  AuthResponse,
+  PerformanceStats,
+  RoundTrip,
+  StrategySummary,
+} from "@paper/shared";
 import { pool } from "../../src/config/database.js";
 import { authService } from "../../src/services/auth/auth.service.js";
 import { STRATEGY_TEMPLATES } from "../../src/services/strategy/templates.js";
@@ -50,7 +57,7 @@ describe("demo accounts", () => {
       );
     }
 
-    const { user } = await authService.createDemoAccount();
+    const { user, token } = await authService.createDemoAccount();
 
     const trades = await pool.query<{ symbol: string; strategy_run_id: string | null; executed_at: Date }>(
       `SELECT t.symbol, t.strategy_run_id, t.executed_at FROM trades t
@@ -73,6 +80,37 @@ describe("demo accounts", () => {
       [user.id],
     );
     assert.equal(unvalidated.rowCount, 0);
+
+    // The analytics endpoints read the same history.
+    const portfolio = await pool.query<{ id: string }>(
+      "SELECT id FROM portfolios WHERE user_id = $1",
+      [user.id],
+    );
+    const portfolioId = portfolio.rows[0].id;
+    const journal = await api.request<ApiResponse<RoundTrip[]>>(
+      "GET",
+      `/portfolios/${portfolioId}/journal`,
+      { token },
+    );
+    assert.equal(journal.status, 200);
+    const eth = journal.body.data.find((t) => t.symbol === "ETH-USD" && t.source === "manual");
+    assert.ok(eth, "the manual ETH position shows up as a round trip");
+    assert.equal(eth.status, "open", "selling 40% leaves the ETH round trip open");
+    assert.ok(eth.quantitySold > 0 && eth.quantityOpen > 0);
+    const fills = journal.body.data.reduce((n, t) => n + t.fillCount, 0);
+    assert.equal(fills, trades.rows.length, "every fill lands in exactly one round trip");
+
+    const perf = await api.request<ApiResponse<PerformanceStats>>(
+      "GET",
+      `/portfolios/${portfolioId}/performance`,
+      { token },
+    );
+    assert.equal(perf.status, 200);
+    const { risk } = perf.body.data;
+    assert.equal(risk.benchmarkSymbol, "BTC-USD");
+    assert.ok(risk.maxDrawdownPct <= 0);
+    assert.equal(risk.sampleInterval, "1d");
+    assert.ok(perf.body.data.equityCurve.some((p) => p.benchmark != null));
   });
 
   it("each visitor gets a separate account", async () => {

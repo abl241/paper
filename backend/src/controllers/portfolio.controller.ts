@@ -93,6 +93,14 @@ export async function getPortfolioPerformance(req: Request, res: Response): Prom
   res.status(200).json({ data });
 }
 
+export async function getPortfolioJournal(req: Request, res: Response): Promise<void> {
+  const data = await portfolioService.getJournal(
+    requireUserId(req),
+    getRouteParam(req, "id"),
+  );
+  res.status(200).json({ data });
+}
+
 export async function executeBuy(req: Request, res: Response): Promise<void> {
   const data = await tradingService.executeBuy(
     requireUserId(req),

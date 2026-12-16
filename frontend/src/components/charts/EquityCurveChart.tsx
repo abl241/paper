@@ -4,6 +4,7 @@ import {
   CrosshairMode,
   createChart,
   LineSeries,
+  LineStyle,
   type AutoscaleInfo,
   type IChartApi,
   type ISeriesApi,
@@ -40,6 +41,8 @@ interface EquityCurveChartProps {
   previewRange?: EquityRange;
   hideToolbar?: boolean;
   emptyMessage?: string;
+  /** Draw each point's `benchmark` value as a dashed line, labelled with this. */
+  benchmarkLabel?: string;
 }
 
 function rangeCutoff(range: EquityRange, now = Date.now()): number | null {
@@ -214,6 +217,7 @@ export default function EquityCurveChart({
   previewRange,
   hideToolbar = false,
   emptyMessage,
+  benchmarkLabel,
 }: EquityCurveChartProps) {
   const {
     equityYAxis: settingsYAxis,
@@ -227,13 +231,16 @@ export default function EquityCurveChart({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<"Line"> | null>(null);
+  const benchmarkRef = useRef<ISeriesApi<"Line"> | null>(null);
   const spanRef = useRef(1);
   const clockFormatRef = useRef(clockFormat);
   const [range, setRange] = useState<EquityRange>(initialRange);
   const [ready, setReady] = useState(false);
-  const [hover, setHover] = useState<{ time: string; equity: number } | null>(
-    null,
-  );
+  const [hover, setHover] = useState<{
+    time: string;
+    equity: number;
+    benchmark: number | null;
+  } | null>(null);
 
   useEffect(() => {
     clockFormatRef.current = clockFormat;
@@ -248,6 +255,15 @@ export default function EquityCurveChart({
   }, [previewRange, settingsDefaultRange]);
 
   const seriesData = useMemo(() => toSeriesData(points, range), [points, range]);
+  const benchmarkData = useMemo(() => {
+    if (!benchmarkLabel) return [];
+    const withBenchmark = points
+      .filter((p) => p.benchmark != null)
+      .map((p) => ({ ...p, equity: p.benchmark! }));
+    return withBenchmark.length < 2 ? [] : toSeriesData(withBenchmark, range);
+  }, [benchmarkLabel, points, range]);
+  const benchmarkEnd =
+    benchmarkData.length > 0 ? benchmarkData[benchmarkData.length - 1].value : null;
 
   const stats = useMemo(() => {
     if (seriesData.length === 0) {
@@ -335,6 +351,20 @@ export default function EquityCurveChart({
       autoscaleInfoProvider: makeAutoscaleProvider(yAxisMode),
     });
 
+    const benchmarkSeries = chart.addSeries(LineSeries, {
+      color: "#98a2b3",
+      lineWidth: 1,
+      lineStyle: LineStyle.Dashed,
+      crosshairMarkerVisible: false,
+      lastValueVisible: false,
+      priceLineVisible: false,
+      priceFormat: {
+        type: "custom",
+        formatter: (value: number) => formatAxisPrice(value, spanRef.current),
+        minMove: 0.01,
+      },
+    });
+
     chart.subscribeCrosshairMove((param) => {
       if (!param.time || !param.seriesData.size) {
         setHover(null);
@@ -347,23 +377,29 @@ export default function EquityCurveChart({
         setHover(null);
         return;
       }
+      const benchmarkPoint = param.seriesData.get(benchmarkSeries) as
+        | { value?: number }
+        | undefined;
       setHover({
         time: formatCrosshairTime(
           param.time as UTCTimestamp,
           clockFormatRef.current,
         ),
         equity: point.value,
+        benchmark: benchmarkPoint?.value ?? null,
       });
     });
 
     chartRef.current = chart;
     seriesRef.current = series;
+    benchmarkRef.current = benchmarkSeries;
     setReady(true);
 
     return () => {
       chart.remove();
       chartRef.current = null;
       seriesRef.current = null;
+      benchmarkRef.current = null;
       setReady(false);
     };
   }, [yAxisMode]);
@@ -391,6 +427,7 @@ export default function EquityCurveChart({
     }
 
     series.setData(seriesData);
+    benchmarkRef.current?.setData(benchmarkData);
     setHover(null);
 
     if (seriesData.length === 0) {
@@ -404,7 +441,7 @@ export default function EquityCurveChart({
     });
 
     chart.timeScale().fitContent();
-  }, [ready, seriesData, stats?.change, yAxisMode]);
+  }, [ready, seriesData, benchmarkData, stats?.change, yAxisMode]);
 
   if (points.length < 2) {
     return (
@@ -435,6 +472,13 @@ export default function EquityCurveChart({
               />
               Portfolio value
             </span>
+            {benchmarkData.length > 0 && (
+              <span className={styles.legendSeries}>
+                <span className={styles.legendSwatchDashed} />
+                {benchmarkLabel}{" "}
+                {formatMoney((hover ? hover.benchmark : benchmarkEnd) ?? 0)}
+              </span>
+            )}
             <span className={styles.readoutLabel}>{displayTime}</span>
             <strong className={styles.readoutValue}>
               {displayEquity == null ? "—" : formatMoney(displayEquity)}
